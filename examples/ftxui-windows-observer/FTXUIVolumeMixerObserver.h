@@ -9,7 +9,9 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <queue>
 #include <string>
+#include <thread>
 
 /* ==== Open Source Includes =============================================== */
 #include <ftxui/component/screen_interactive.hpp>
@@ -39,19 +41,25 @@ private:
     ftxui::Component m_mutedCheckbox;
     std::weak_ptr<vmx::AudioSession> m_pAudioSession;
     std::string m_sessionId = "";
-    std::string m_name;
-    std::string m_iconPath;
-    vmx::AudioSession::State m_state;
-    float m_volume;
-    float m_volumeControl;
-    bool m_bMuted;
-    float m_peak;
+    std::string m_name = "";
+    std::string m_iconPath = "";
+    vmx::AudioSession::State m_state = vmx::AudioSession::State::Unknown;
+    float m_volume = 0.0f;
+    float m_volumeControl = 0.0f;
+    bool m_bMuted = false;
+    float m_peak = 0.0f;
 };
 
-class FTXUIAudioDeviceObserver : public vmx::AudioDevice::Observer
+class FTXUIAudioDeviceObserver : public vmx::AudioDevice::Observer,
+                                 public std::enable_shared_from_this<FTXUIAudioDeviceObserver>
 {
 public: /* Methods */
-    FTXUIAudioDeviceObserver(const std::string &deviceId, std::weak_ptr<vmx::AudioDevice> pAudioDevice, std::function<void(void)> updateScreenFunc);
+    FTXUIAudioDeviceObserver(
+        const std::string &deviceId,
+        std::weak_ptr<vmx::AudioDevice> pAudioDevice,
+        std::function<void(void)> updateScreenFunc,
+        std::function<void(std::function<void(void)>)> runOnUiThreadFunc
+    );
     ftxui::Component getRenderer() { return m_renderer; };
     ftxui::Component getMenuEntry() { return m_menuEntry; };
     bool isDefaultDevice() const { return m_bIsDefaultDevice; };
@@ -71,6 +79,7 @@ public: /* Virtual Methods */
 private:
     std::recursive_mutex m_mutex;
     std::function<void(void)> m_updateScreenFunc;
+    std::function<void(std::function<void(void)>)> m_runOnUiThreadFunc;
     ftxui::Component m_allComponents;
     ftxui::Component m_renderer;
     ftxui::Component m_volumeSlider;
@@ -89,7 +98,8 @@ private:
     float m_peak = 0.f;
 };
 
-class FTXUIVolumeMixerObserver : public vmx::VolumeMixer::Observer
+class FTXUIVolumeMixerObserver : public vmx::VolumeMixer::Observer,
+                                 public std::enable_shared_from_this<FTXUIVolumeMixerObserver>
 {
 public: /* Methods */
     FTXUIVolumeMixerObserver(ftxui::ScreenInteractive &screen);
@@ -102,11 +112,15 @@ public: /* Virtual Methods */
 
 private: /* Methods */
     void updateScreen() { if (m_bCanUpdateScreen) { m_screen.PostEvent(ftxui::Event::Custom); }};
+    void runOnUiThread(std::function<void(void)> task);
 
 private:
+    std::thread::id m_uiThreadId;
+    std::mutex m_pendingTasksMutex;
+    std::queue<std::function<void(void)>> m_pendingTasks;
     std::atomic<bool> m_bCanUpdateScreen = false;
     ftxui::ScreenInteractive &m_screen;
-    int m_menuSelection;
+    int m_menuSelection = 0;
     ftxui::Component m_menu;
     ftxui::Component m_component;
     ftxui::Component m_tabs;

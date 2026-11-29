@@ -179,11 +179,13 @@ FTXUIAudioDeviceObserver::FTXUIAudioDeviceObserver
 (
     const std::string &deviceId,
     std::weak_ptr<vmx::AudioDevice> pAudioDevice,
-    std::function<void(void)> updateScreenFunc
+    std::function<void(void)> updateScreenFunc,
+    std::function<void(std::function<void(void)>)> runOnUiThreadFunc
 )
-  : m_deviceId(deviceId),
+  : m_updateScreenFunc(std::move(updateScreenFunc)),
+    m_runOnUiThreadFunc(std::move(runOnUiThreadFunc)),
     m_pAudioDevice(pAudioDevice),
-    m_updateScreenFunc(updateScreenFunc)
+    m_deviceId(deviceId)
 {
     auto cOption = ftxui::CheckboxOption::Simple();
     cOption.on_change = [this]()
@@ -199,8 +201,9 @@ FTXUIAudioDeviceObserver::FTXUIAudioDeviceObserver
     m_volumeSlider = ftxui::Slider("", &m_volumeControl, 0.0f, 1.0f, 0.01f);
     auto deviceComponents = ftxui::Container::Vertical({m_volumeSlider, m_mutedCheckbox});
 
-    auto deviceRender = ftxui::Renderer(deviceComponents, [&]()
+    auto deviceRender = ftxui::Renderer(deviceComponents, [this]()
     {
+        LOCK_GUARD(m_mutex);
         return ftxui::vbox(
             {
                 ftxui::hbox({ftxui::text("Peak:   ["), ftxui::gauge(m_peak), ftxui::text("]  " + percentStr(m_peak))}),
@@ -236,6 +239,7 @@ FTXUIAudioDeviceObserver::FTXUIAudioDeviceObserver
 
     op.transform = [this](const ftxui::EntryState& state)
     {
+        LOCK_GUARD(m_mutex);
         bool highlight = state.active || state.state || state.focused;
         std::string defaultStr = m_bIsDefaultDevice ? " (default)" : "";
         std::string label = (highlight ? " [" : "  ") + m_name + defaultStr + (highlight ? "] " : "  ");
@@ -370,13 +374,23 @@ void FTXUIAudioDeviceObserver::onAudioSessionAdded
     const std::string &audioSessionId, std::weak_ptr<vmx::AudioSession> pAudioSession
 )
 {
-    if (auto ptr = pAudioSession.lock())
+    auto weakSelf = weak_from_this();
+    m_runOnUiThreadFunc([weakSelf, audioSessionId, pAudioSession]()
     {
-        auto pObserver = std::make_shared<FTXUIAudioSessionObserver>(audioSessionId, pAudioSession, m_updateScreenFunc);
-        ptr->addObserver(pObserver, true);
-        m_audioSessionObservers[audioSessionId] = pObserver;
-        m_allComponents->Add(pObserver->getRenderer());
-    }
+        auto self = weakSelf.lock();
+        if (!self)
+        {
+            return;
+        }
+
+        if (auto ptr = pAudioSession.lock())
+        {
+            auto pObserver = std::make_shared<FTXUIAudioSessionObserver>(audioSessionId, pAudioSession, self->m_updateScreenFunc);
+            ptr->addObserver(pObserver, true);
+            self->m_audioSessionObservers[audioSessionId] = pObserver;
+            self->m_allComponents->Add(pObserver->getRenderer());
+        }
+    });
 }
 
 void FTXUIAudioDeviceObserver::onAudioSessionRemoved
@@ -384,12 +398,23 @@ void FTXUIAudioDeviceObserver::onAudioSessionRemoved
     const std::string &audioSessionId
 )
 {
-    m_audioSessionObservers.erase(audioSessionId);
+    auto weakSelf = weak_from_this();
+    m_runOnUiThreadFunc([weakSelf, audioSessionId]()
+    {
+        auto self = weakSelf.lock();
+        if (!self)
+        {
+            return;
+        }
+
+        self->m_audioSessionObservers.erase(audioSessionId);
+    });
 }
 
 /* ==== FTXUIVolumeMixerObserver Methods =================================== */
 FTXUIVolumeMixerObserver::FTXUIVolumeMixerObserver(ftxui::ScreenInteractive &screen)
-  : m_bCanUpdateScreen(false),
+  : m_uiThreadId(std::this_thread::get_id()),
+    m_bCanUpdateScreen(false),
     m_screen(screen)
 {
     std::vector<std::string> items = {};
@@ -399,8 +424,18 @@ FTXUIVolumeMixerObserver::FTXUIVolumeMixerObserver(ftxui::ScreenInteractive &scr
     m_component = ftxui::Container::Vertical({m_menu, m_tabs});
     m_renderer = ftxui::Renderer(m_component, [this]
     {
-        // On first render, this will get set to make it known that we can now update the screen
-        m_bCanUpdateScreen = true;
+        std::queue<std::function<void(void)>> pending;
+        {
+            LOCK_GUARD(m_pendingTasksMutex);
+            m_bCanUpdateScreen = true;
+            std::swap(pending, m_pendingTasks);
+        }
+        while (!pending.empty())
+        {
+            pending.front()();
+            pending.pop();
+        }
+
         return ftxui::yframe(ftxui::vbox(
             {
                 ftxui::text("VolumeMixer") | ftxui::hcenter | ftxui::bold | ftxui::color(ftxui::Color::Blue),
@@ -424,25 +459,87 @@ FTXUIVolumeMixerObserver::~FTXUIVolumeMixerObserver()
 }
 
 void
+FTXUIVolumeMixerObserver::runOnUiThread
+(
+    std::function<void(void)> task
+)
+{
+    if (std::this_thread::get_id() == m_uiThreadId)
+    {
+        task();
+        updateScreen();
+        return;
+    }
+
+    bool bCanPost = false;
+    {
+        LOCK_GUARD(m_pendingTasksMutex);
+        if (m_bCanUpdateScreen)
+        {
+            bCanPost = true;
+        }
+        else
+        {
+            m_pendingTasks.push(std::move(task));
+        }
+    }
+
+    if (bCanPost)
+    {
+        m_screen.Post(std::move(task));
+        m_screen.PostEvent(ftxui::Event::Custom);
+    }
+}
+
+void
 FTXUIVolumeMixerObserver::onAudioDeviceAdded
 (
     const std::string &audioDeviceId,
     std::weak_ptr<vmx::AudioDevice> pAudioDevice
 )
 {
-    if (auto ptr = pAudioDevice.lock())
+    auto weakSelf = weak_from_this();
+    runOnUiThread([weakSelf, audioDeviceId, pAudioDevice]()
     {
-        auto pObserver = std::make_shared<FTXUIAudioDeviceObserver>(audioDeviceId, pAudioDevice, std::bind(&FTXUIVolumeMixerObserver::updateScreen, this));
-        ptr->addObserver(pObserver, true);
-        m_audioDeviceObservers[audioDeviceId] = pObserver;
-        m_tabs->Add(pObserver->getRenderer());
-        m_menu->Add(pObserver->getMenuEntry());
-        if (pObserver->isDefaultDevice())
+        auto self = weakSelf.lock();
+        if (!self)
         {
-            m_menuSelection = (int)(m_menu->ChildCount() - 1);
+            return;
         }
-        updateScreen();
-    }
+
+        if (auto ptr = pAudioDevice.lock())
+        {
+            auto updateFn = [weakSelf]()
+            {
+                if (auto s = weakSelf.lock())
+                {
+                    s->updateScreen();
+                }
+            };
+            auto postFn = [weakSelf](std::function<void(void)> task)
+            {
+                if (auto s = weakSelf.lock())
+                {
+                    s->runOnUiThread(std::move(task));
+                }
+            };
+
+            auto pObserver = std::make_shared<FTXUIAudioDeviceObserver>(
+                audioDeviceId,
+                pAudioDevice,
+                std::move(updateFn),
+                std::move(postFn)
+            );
+            ptr->addObserver(pObserver, true);
+            self->m_audioDeviceObservers[audioDeviceId] = pObserver;
+            self->m_tabs->Add(pObserver->getRenderer());
+            self->m_menu->Add(pObserver->getMenuEntry());
+            if (pObserver->isDefaultDevice())
+            {
+                self->m_menuSelection = (int)(self->m_menu->ChildCount() - 1);
+            }
+        }
+    });
 }
 
 void
@@ -451,6 +548,24 @@ FTXUIVolumeMixerObserver::onAudioDeviceRemoved
     const std::string &audioDeviceId
 )
 {
-    m_audioDeviceObservers.erase(audioDeviceId);
-    updateScreen();
+    auto weakSelf = weak_from_this();
+    runOnUiThread([weakSelf, audioDeviceId]()
+    {
+        auto self = weakSelf.lock();
+        if (!self)
+        {
+            return;
+        }
+
+        self->m_audioDeviceObservers.erase(audioDeviceId);
+        int count = (int)self->m_menu->ChildCount();
+        if (count <= 0)
+        {
+            self->m_menuSelection = 0;
+        }
+        else if (self->m_menuSelection >= count)
+        {
+            self->m_menuSelection = count - 1;
+        }
+    });
 }
