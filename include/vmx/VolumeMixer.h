@@ -10,6 +10,8 @@
 namespace vmx
 {
 
+class NotificationDispatcher;
+
 /* ==== Classes ============================================================ */
 class AudioSession
 {
@@ -35,12 +37,12 @@ public: /* Classes */
     };
 
 public: /* Methods */
-    AudioSession() = default;
+    AudioSession();
     void addObserver(std::shared_ptr<Observer> pObserver, bool bNotifyNow);
     void removeObserver(std::shared_ptr<Observer> pObserver);
 
 public: /* Virtual Methods */
-    virtual ~AudioSession() = default;
+    virtual ~AudioSession();
     virtual void changeVolume(float volume) = 0;
     virtual void changeMute(bool bMuted) = 0;
 
@@ -53,6 +55,7 @@ protected: /* Methods */
     void updatePeakSample(float peak);
 
 private: /* Members */
+    std::shared_ptr<NotificationDispatcher> m_dispatcher;
     std::recursive_mutex m_mutex;
     std::string m_name = "";
     std::string m_iconPath = "";
@@ -91,12 +94,12 @@ public: /* Classes */
     };
 
 public: /* Methods */
-    AudioDevice() = default;
+    AudioDevice();
     void addObserver(std::shared_ptr<Observer> pObserver, bool bNotifyNow);
     void removeObserver(std::shared_ptr<Observer> pObserver);
 
 public: /* Virtual Methods */
-    virtual ~AudioDevice() = default;
+    virtual ~AudioDevice();
     virtual void changeVolume(float volume) = 0;
     virtual void changeMute(bool bMuted) = 0;
 
@@ -112,6 +115,7 @@ protected: /* Methods */
     void removeSession(const std::string &audioSessionId);
 
 private: /* Members */
+    std::shared_ptr<NotificationDispatcher> m_dispatcher;
     std::recursive_mutex m_mutex;
     std::string m_name = "";
     std::string m_iconPath = "";
@@ -135,12 +139,12 @@ public: /* Classes */
     };
 
 public: /* Methods */
-    VolumeMixer() = default;
+    VolumeMixer();
     void addObserver(std::shared_ptr<Observer> pObserver, bool bNotifyNow);
     void removeObserver(std::shared_ptr<Observer> pObserver);
 
 public: /* Virtual Methods */
-    virtual ~VolumeMixer() = default;
+    virtual ~VolumeMixer();
     virtual void setPeakSamplingPeriod(std::chrono::milliseconds period) = 0;
 
 protected: /* Methods */
@@ -148,6 +152,7 @@ protected: /* Methods */
     void removeDevice(const std::string &audioDeviceId);
 
 private: /* Members */
+    std::shared_ptr<NotificationDispatcher> m_dispatcher;
     std::mutex m_mutex;
     std::vector<std::weak_ptr<Observer>> m_observers;
     std::map<std::string /*audioDeviceId*/, std::shared_ptr<AudioDevice>> m_audioDevices;
