@@ -1,20 +1,19 @@
-if(NOT WIN32)
+if(NOT WIN32 AND NOT APPLE)
   return()
 endif()
 
 include(FetchContent)
 
 # --- Fetch FTXUI --------------------------------------------------------------
+set(FTXUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(FTXUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(FTXUI_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
   ftxui
   GIT_REPOSITORY https://github.com/ArthurSonzogni/ftxui
   GIT_TAG        v5.0.0
 )
-FetchContent_GetProperties(ftxui)
-if(NOT ftxui_POPULATED)
-  FetchContent_Populate(ftxui)
-  add_subdirectory(${ftxui_SOURCE_DIR} ${ftxui_BINARY_DIR} EXCLUDE_FROM_ALL)
-endif()
+FetchContent_MakeAvailable(ftxui)
 # ------------------------------------------------------------------------------
 
 # --- Fetch CLI11 --------------------------------------------------------------

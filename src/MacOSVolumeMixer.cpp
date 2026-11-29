@@ -1,0 +1,1138 @@
+/* ==== Application Includes =============================================== */
+#include "MacOSVolumeMixer.h"
+
+/* ==== Standard Library Includes ========================================== */
+#include <algorithm>
+#include <cstring>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+/* ==== Operating System Includes ========================================== */
+#include <libproc.h>
+
+/* ==== Macros ============================================================= */
+#define LOCK_GUARD(mutex_var) const std::lock_guard<decltype(mutex_var)> lock(mutex_var)
+
+namespace vmx
+{
+
+namespace
+{
+
+template <typename CFType>
+class ScopedCFRef
+{
+public:
+    explicit ScopedCFRef(CFType ref = nullptr)
+      : m_ref(ref)
+    {
+    }
+
+    ~ScopedCFRef()
+    {
+        if (m_ref != nullptr)
+        {
+            CFRelease(m_ref);
+        }
+    }
+
+    ScopedCFRef(const ScopedCFRef&) = delete;
+    ScopedCFRef& operator=(const ScopedCFRef&) = delete;
+
+    CFType get() const { return m_ref; }
+    CFType* outPtr() { return &m_ref; }
+    explicit operator bool() const { return m_ref != nullptr; }
+
+private:
+    CFType m_ref = nullptr;
+};
+
+std::string cfStringToUtf8(CFStringRef cfStr)
+{
+    if (cfStr == nullptr)
+    {
+        return "";
+    }
+
+    if (const char *direct = CFStringGetCStringPtr(cfStr, kCFStringEncodingUTF8))
+    {
+        return std::string(direct);
+    }
+
+    const CFIndex length = CFStringGetLength(cfStr);
+    const CFIndex maxSize = CFStringGetMaximumSizeForEncoding(length, kCFStringEncodingUTF8) + 1;
+    std::string result(static_cast<size_t>(maxSize), '\0');
+    if (CFStringGetCString(cfStr, result.data(), maxSize, kCFStringEncodingUTF8))
+    {
+        result.resize(std::strlen(result.c_str()));
+        return result;
+    }
+
+    return "";
+}
+
+bool hasProperty(
+    AudioObjectID objectId,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    AudioObjectPropertyElement element = kAudioObjectPropertyElementMain
+)
+{
+    const AudioObjectPropertyAddress address = { selector, scope, element };
+    return AudioObjectHasProperty(objectId, &address) != 0;
+}
+
+bool isPropertySettable(
+    AudioObjectID objectId,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    AudioObjectPropertyElement element = kAudioObjectPropertyElementMain
+)
+{
+    const AudioObjectPropertyAddress address = { selector, scope, element };
+    if (!AudioObjectHasProperty(objectId, &address))
+    {
+        return false;
+    }
+
+    Boolean settable = false;
+    if (AudioObjectIsPropertySettable(objectId, &address, &settable) != noErr)
+    {
+        return false;
+    }
+    return settable != 0;
+}
+
+template <typename T>
+std::optional<T> getPropertyData(
+    AudioObjectID objectId,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    AudioObjectPropertyElement element = kAudioObjectPropertyElementMain
+)
+{
+    const AudioObjectPropertyAddress address = { selector, scope, element };
+    if (!AudioObjectHasProperty(objectId, &address))
+    {
+        return std::nullopt;
+    }
+
+    T value{};
+    UInt32 dataSize = sizeof(T);
+    if (AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, &value) != noErr)
+    {
+        return std::nullopt;
+    }
+    return value;
+}
+
+template <typename T>
+OSStatus setPropertyData(
+    AudioObjectID objectId,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    const T &value,
+    AudioObjectPropertyElement element = kAudioObjectPropertyElementMain
+)
+{
+    const AudioObjectPropertyAddress address = { selector, scope, element };
+    return AudioObjectSetPropertyData(objectId, &address, 0, nullptr, sizeof(T), &value);
+}
+
+template <typename T>
+std::vector<T> getPropertyArray(
+    AudioObjectID objectId,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    AudioObjectPropertyElement element = kAudioObjectPropertyElementMain
+)
+{
+    const AudioObjectPropertyAddress address = { selector, scope, element };
+    if (!AudioObjectHasProperty(objectId, &address))
+    {
+        return {};
+    }
+
+    UInt32 dataSize = 0;
+    if (AudioObjectGetPropertyDataSize(objectId, &address, 0, nullptr, &dataSize) != noErr || dataSize == 0)
+    {
+        return {};
+    }
+
+    std::vector<T> items(dataSize / sizeof(T));
+    if (AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, items.data()) != noErr)
+    {
+        return {};
+    }
+    items.resize(dataSize / sizeof(T));
+    return items;
+}
+
+std::optional<std::string> getStringProperty(
+    AudioObjectID objectId,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    AudioObjectPropertyElement element = kAudioObjectPropertyElementMain
+)
+{
+    const AudioObjectPropertyAddress address = { selector, scope, element };
+    if (!AudioObjectHasProperty(objectId, &address))
+    {
+        return std::nullopt;
+    }
+
+    ScopedCFRef<CFStringRef> cfStr;
+    UInt32 dataSize = sizeof(CFStringRef);
+    if (AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, cfStr.outPtr()) != noErr)
+    {
+        return std::nullopt;
+    }
+    if (!cfStr)
+    {
+        return std::nullopt;
+    }
+    return cfStringToUtf8(cfStr.get());
+}
+
+std::optional<std::string> getUrlPathProperty(
+    AudioObjectID objectId,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    AudioObjectPropertyElement element = kAudioObjectPropertyElementMain
+)
+{
+    const AudioObjectPropertyAddress address = { selector, scope, element };
+    if (!AudioObjectHasProperty(objectId, &address))
+    {
+        return std::nullopt;
+    }
+
+    ScopedCFRef<CFURLRef> cfUrl;
+    UInt32 dataSize = sizeof(CFURLRef);
+    if (AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, cfUrl.outPtr()) != noErr)
+    {
+        return std::nullopt;
+    }
+    if (!cfUrl)
+    {
+        return std::nullopt;
+    }
+
+    ScopedCFRef<CFStringRef> pathStr(CFURLCopyFileSystemPath(cfUrl.get(), kCFURLPOSIXPathStyle));
+    if (!pathStr)
+    {
+        return std::nullopt;
+    }
+    return cfStringToUtf8(pathStr.get());
+}
+
+UInt32 getOutputChannelCount(AudioDeviceID deviceId)
+{
+    const AudioObjectPropertyAddress address = {
+        kAudioDevicePropertyStreamConfiguration,
+        kAudioObjectPropertyScopeOutput,
+        kAudioObjectPropertyElementMain
+    };
+    if (!AudioObjectHasProperty(deviceId, &address))
+    {
+        return 0;
+    }
+
+    UInt32 dataSize = 0;
+    if (AudioObjectGetPropertyDataSize(deviceId, &address, 0, nullptr, &dataSize) != noErr || dataSize == 0)
+    {
+        return 0;
+    }
+
+    std::vector<UInt8> buffer(dataSize);
+    auto *bufferList = reinterpret_cast<AudioBufferList*>(buffer.data());
+    if (AudioObjectGetPropertyData(deviceId, &address, 0, nullptr, &dataSize, bufferList) != noErr)
+    {
+        return 0;
+    }
+
+    UInt32 totalChannels = 0;
+    for (UInt32 i = 0; i < bufferList->mNumberBuffers; ++i)
+    {
+        totalChannels += bufferList->mBuffers[i].mNumberChannels;
+    }
+    return totalChannels;
+}
+
+std::string resolveProcessName(pid_t pid, const std::string &bundleId, std::string &outAppPath)
+{
+    outAppPath.clear();
+
+    if (pid > 0)
+    {
+        char pathBuf[PROC_PIDPATHINFO_MAXSIZE] = { 0 };
+        const int len = proc_pidpath(pid, pathBuf, sizeof(pathBuf));
+        if (len > 0)
+        {
+            const std::string fullPath(pathBuf, static_cast<size_t>(len));
+
+            // If inside a .app bundle, prefer the bundle's display name (e.g. "Safari")
+            const size_t appPos = fullPath.find(".app/");
+            if (appPos != std::string::npos)
+            {
+                outAppPath = fullPath.substr(0, appPos + 4);
+                const size_t slashPos = fullPath.rfind('/', appPos);
+                if (slashPos != std::string::npos && appPos > slashPos + 1)
+                {
+                    return fullPath.substr(slashPos + 1, appPos - slashPos - 1);
+                }
+            }
+
+            const size_t slashPos = fullPath.rfind('/');
+            if (slashPos != std::string::npos && slashPos + 1 < fullPath.size())
+            {
+                return fullPath.substr(slashPos + 1);
+            }
+            return fullPath;
+        }
+    }
+
+    if (!bundleId.empty())
+    {
+        const size_t dotPos = bundleId.rfind('.');
+        if (dotPos != std::string::npos && dotPos + 1 < bundleId.size())
+        {
+            return bundleId.substr(dotPos + 1);
+        }
+        return bundleId;
+    }
+
+    return "PID " + std::to_string(pid);
+}
+
+} // namespace
+
+/* ==== MacOSAudioSession Class ============================================ */
+MacOSAudioSession::MacOSAudioSession(AudioObjectID processObjectId)
+  : m_processObjectId(processObjectId),
+    m_id(std::to_string(processObjectId))
+{
+    if (auto pid = getPropertyData<pid_t>(m_processObjectId, kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal))
+    {
+        m_pid = *pid;
+    }
+
+    if (auto bundleId = getStringProperty(m_processObjectId, kAudioProcessPropertyBundleID, kAudioObjectPropertyScopeGlobal))
+    {
+        m_bundleId = *bundleId;
+    }
+
+    std::string appPath;
+    const std::string name = resolveProcessName(m_pid, m_bundleId, appPath);
+    updateName(name.empty() ? m_id : name);
+    updateIconPath(appPath);
+
+    // CoreAudio HAL does not expose native per-process volume/mute controls.
+    updateVolume(1.0f);
+    updateMute(false);
+    updatePeakSample(0.0f);
+    refreshState();
+
+    const AudioObjectPropertyAddress stateAddresses[] = {
+        { kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+        { kAudioProcessPropertyIsRunning,       kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+    };
+
+    for (const auto &address : stateAddresses)
+    {
+        if (AudioObjectHasProperty(m_processObjectId, &address))
+        {
+            if (AudioObjectAddPropertyListener(m_processObjectId, &address, &MacOSAudioSession::propertyListenerProc, this) == noErr)
+            {
+                m_registeredListeners.push_back(address);
+            }
+        }
+    }
+}
+
+MacOSAudioSession::~MacOSAudioSession()
+{
+    for (const auto &address : m_registeredListeners)
+    {
+        (void)AudioObjectRemovePropertyListener(m_processObjectId, &address, &MacOSAudioSession::propertyListenerProc, this);
+    }
+    m_registeredListeners.clear();
+}
+
+void
+MacOSAudioSession::changeVolume(float volume)
+{
+    // CoreAudio HAL does not provide native per-process volume attenuation
+    // without an AudioServerPlugIn virtual driver or process tap.
+    (void)volume;
+}
+
+void
+MacOSAudioSession::changeMute(bool bMuted)
+{
+    // CoreAudio HAL does not provide native per-process mute control.
+    (void)bMuted;
+}
+
+void
+MacOSAudioSession::refreshState()
+{
+    LOCK_GUARD(m_mutex);
+    if (auto isRunningOut = getPropertyData<UInt32>(m_processObjectId, kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal))
+    {
+        updateState(*isRunningOut != 0 ? State::Active : State::Inactive);
+        return;
+    }
+    if (auto isRunning = getPropertyData<UInt32>(m_processObjectId, kAudioProcessPropertyIsRunning, kAudioObjectPropertyScopeGlobal))
+    {
+        updateState(*isRunning != 0 ? State::Active : State::Inactive);
+        return;
+    }
+    updateState(State::Unknown);
+}
+
+void
+MacOSAudioSession::onPropertyChanged(
+    UInt32 numberAddresses,
+    const AudioObjectPropertyAddress *addresses
+)
+{
+    if (addresses == nullptr)
+    {
+        return;
+    }
+
+    for (UInt32 i = 0; i < numberAddresses; ++i)
+    {
+        switch (addresses[i].mSelector)
+        {
+            case kAudioProcessPropertyIsRunningOutput:
+            case kAudioProcessPropertyIsRunning:
+                refreshState();
+                break;
+            default:
+                break;
+        }
+    }
+}
+
+OSStatus
+MacOSAudioSession::propertyListenerProc(
+    AudioObjectID objectId,
+    UInt32 numberAddresses,
+    const AudioObjectPropertyAddress *addresses,
+    void *clientData
+)
+{
+    (void)objectId;
+    if (clientData == nullptr)
+    {
+        return noErr;
+    }
+
+    try
+    {
+        auto *self = static_cast<MacOSAudioSession*>(clientData);
+        self->onPropertyChanged(numberAddresses, addresses);
+    }
+    catch (...)
+    {
+    }
+    return noErr;
+}
+
+/* ==== MacOSAudioDevice Class ============================================= */
+MacOSAudioDevice::MacOSAudioDevice(AudioDeviceID deviceId, bool bDefaultDevice)
+  : m_deviceId(deviceId)
+{
+    if (auto uid = getStringProperty(m_deviceId, kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal))
+    {
+        m_uid = *uid;
+    }
+    else
+    {
+        m_uid = std::to_string(m_deviceId);
+    }
+
+    refreshName();
+    refreshIconPath();
+    refreshState();
+    updateDefault(bDefaultDevice);
+    refreshVolume();
+    refreshMute();
+    updatePeakSample(0.0f);
+
+    registerListenerIfPresent({ kAudioObjectPropertyName,                               kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain });
+    registerListenerIfPresent({ kAudioDevicePropertyDeviceIsAlive,                      kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain });
+    registerListenerIfPresent({ kAudioDevicePropertyJackIsConnected,                    kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain });
+    registerListenerIfPresent({ kAudioHardwareServiceDeviceProperty_VirtualMainVolume,  kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain });
+    registerListenerIfPresent({ kAudioDevicePropertyVolumeScalar,                       kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain });
+    registerListenerIfPresent({ kAudioDevicePropertyVolumeScalar,                       kAudioObjectPropertyScopeOutput, 1 });
+    registerListenerIfPresent({ kAudioDevicePropertyVolumeScalar,                       kAudioObjectPropertyScopeOutput, 2 });
+    registerListenerIfPresent({ kAudioDevicePropertyMute,                               kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain });
+    registerListenerIfPresent({ kAudioDevicePropertyMute,                               kAudioObjectPropertyScopeOutput, 1 });
+    registerListenerIfPresent({ kAudioDevicePropertyMute,                               kAudioObjectPropertyScopeOutput, 2 });
+}
+
+MacOSAudioDevice::~MacOSAudioDevice()
+{
+    for (const auto &address : m_registeredListeners)
+    {
+        (void)AudioObjectRemovePropertyListener(m_deviceId, &address, &MacOSAudioDevice::propertyListenerProc, this);
+    }
+    m_registeredListeners.clear();
+}
+
+void
+MacOSAudioDevice::registerListenerIfPresent(const AudioObjectPropertyAddress &address)
+{
+    if (!AudioObjectHasProperty(m_deviceId, &address))
+    {
+        return;
+    }
+
+    if (AudioObjectAddPropertyListener(m_deviceId, &address, &MacOSAudioDevice::propertyListenerProc, this) == noErr)
+    {
+        m_registeredListeners.push_back(address);
+    }
+}
+
+void
+MacOSAudioDevice::setDefaultDevice(bool bDefaultDevice)
+{
+    updateDefault(bDefaultDevice);
+}
+
+void
+MacOSAudioDevice::syncSessions(const std::set<AudioObjectID> &activeProcessObjectIds)
+{
+    LOCK_GUARD(m_mutex);
+
+    // Remove sessions no longer outputting to this device
+    for (auto it = m_sessions.begin(); it != m_sessions.end();)
+    {
+        if (!activeProcessObjectIds.contains(it->first))
+        {
+            const std::string sessionId = it->second->getId();
+            it = m_sessions.erase(it);
+            removeSession(sessionId);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+
+    // Add newly observed sessions outputting to this device
+    for (AudioObjectID procId : activeProcessObjectIds)
+    {
+        if (!m_sessions.contains(procId))
+        {
+            auto session = std::make_shared<MacOSAudioSession>(procId);
+            m_sessions[procId] = session;
+            addSession(session->getId(), session);
+        }
+    }
+}
+
+float
+MacOSAudioDevice::readVolume() const
+{
+    if (auto vol = getPropertyData<Float32>(m_deviceId, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput))
+    {
+        return std::clamp(static_cast<float>(*vol), 0.0f, 1.0f);
+    }
+
+    if (auto vol = getPropertyData<Float32>(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput))
+    {
+        return std::clamp(static_cast<float>(*vol), 0.0f, 1.0f);
+    }
+
+    // Fall back to stereo channel volume average if no main volume control exists
+    float sum = 0.0f;
+    int count = 0;
+    for (AudioObjectPropertyElement ch = 1; ch <= 2; ++ch)
+    {
+        if (auto vol = getPropertyData<Float32>(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, ch))
+        {
+            sum += static_cast<float>(*vol);
+            ++count;
+        }
+    }
+    if (count > 0)
+    {
+        return std::clamp(sum / static_cast<float>(count), 0.0f, 1.0f);
+    }
+
+    return 1.0f;
+}
+
+bool
+MacOSAudioDevice::readMute() const
+{
+    if (auto muted = getPropertyData<UInt32>(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput))
+    {
+        return *muted != 0;
+    }
+
+    bool anyPresent = false;
+    bool allMuted = true;
+    for (AudioObjectPropertyElement ch = 1; ch <= 2; ++ch)
+    {
+        if (auto muted = getPropertyData<UInt32>(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, ch))
+        {
+            anyPresent = true;
+            if (*muted == 0)
+            {
+                allMuted = false;
+            }
+        }
+    }
+    return anyPresent ? allMuted : false;
+}
+
+AudioDevice::State
+MacOSAudioDevice::readState() const
+{
+    if (auto alive = getPropertyData<UInt32>(m_deviceId, kAudioDevicePropertyDeviceIsAlive, kAudioObjectPropertyScopeGlobal))
+    {
+        if (*alive == 0)
+        {
+            return State::NotPresent;
+        }
+    }
+
+    if (auto connected = getPropertyData<UInt32>(m_deviceId, kAudioDevicePropertyJackIsConnected, kAudioObjectPropertyScopeOutput))
+    {
+        if (*connected == 0)
+        {
+            return State::Unplugged;
+        }
+    }
+
+    return State::Active;
+}
+
+void
+MacOSAudioDevice::refreshName()
+{
+    LOCK_GUARD(m_mutex);
+    if (auto name = getStringProperty(m_deviceId, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal))
+    {
+        updateName(*name);
+    }
+    else
+    {
+        updateName(m_uid);
+    }
+}
+
+void
+MacOSAudioDevice::refreshIconPath()
+{
+    LOCK_GUARD(m_mutex);
+    if (auto iconPath = getUrlPathProperty(m_deviceId, kAudioDevicePropertyIcon, kAudioObjectPropertyScopeGlobal))
+    {
+        updateIconPath(*iconPath);
+    }
+}
+
+void
+MacOSAudioDevice::refreshState()
+{
+    LOCK_GUARD(m_mutex);
+    updateState(readState());
+}
+
+void
+MacOSAudioDevice::refreshVolume()
+{
+    LOCK_GUARD(m_mutex);
+    updateVolume(readVolume());
+}
+
+void
+MacOSAudioDevice::refreshMute()
+{
+    LOCK_GUARD(m_mutex);
+    updateMute(readMute());
+}
+
+void
+MacOSAudioDevice::changeVolume(float volume)
+{
+    LOCK_GUARD(m_mutex);
+    const Float32 clamped = static_cast<Float32>(std::clamp(volume, 0.0f, 1.0f));
+
+    if (isPropertySettable(m_deviceId, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput))
+    {
+        (void)setPropertyData(m_deviceId, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput, clamped);
+    }
+    else if (isPropertySettable(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput))
+    {
+        (void)setPropertyData(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, clamped);
+    }
+    else
+    {
+        for (AudioObjectPropertyElement ch = 1; ch <= 2; ++ch)
+        {
+            if (isPropertySettable(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, ch))
+            {
+                (void)setPropertyData(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, clamped, ch);
+            }
+        }
+    }
+
+    updateVolume(readVolume());
+}
+
+void
+MacOSAudioDevice::changeMute(bool bMuted)
+{
+    LOCK_GUARD(m_mutex);
+    const UInt32 muteVal = bMuted ? 1u : 0u;
+
+    if (isPropertySettable(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput))
+    {
+        (void)setPropertyData(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, muteVal);
+    }
+    else
+    {
+        for (AudioObjectPropertyElement ch = 1; ch <= 2; ++ch)
+        {
+            if (isPropertySettable(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, ch))
+            {
+                (void)setPropertyData(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, muteVal, ch);
+            }
+        }
+    }
+
+    updateMute(readMute());
+}
+
+void
+MacOSAudioDevice::onPropertyChanged(
+    UInt32 numberAddresses,
+    const AudioObjectPropertyAddress *addresses
+)
+{
+    if (addresses == nullptr)
+    {
+        return;
+    }
+
+    for (UInt32 i = 0; i < numberAddresses; ++i)
+    {
+        switch (addresses[i].mSelector)
+        {
+            case kAudioObjectPropertyName:
+                refreshName();
+                break;
+            case kAudioDevicePropertyDeviceIsAlive:
+            case kAudioDevicePropertyJackIsConnected:
+                refreshState();
+                break;
+            case kAudioHardwareServiceDeviceProperty_VirtualMainVolume:
+            case kAudioDevicePropertyVolumeScalar:
+                refreshVolume();
+                break;
+            case kAudioDevicePropertyMute:
+                refreshMute();
+                break;
+            default:
+                break;
+        }
+    }
+}
+
+OSStatus
+MacOSAudioDevice::propertyListenerProc(
+    AudioObjectID objectId,
+    UInt32 numberAddresses,
+    const AudioObjectPropertyAddress *addresses,
+    void *clientData
+)
+{
+    (void)objectId;
+    if (clientData == nullptr)
+    {
+        return noErr;
+    }
+
+    try
+    {
+        auto *self = static_cast<MacOSAudioDevice*>(clientData);
+        self->onPropertyChanged(numberAddresses, addresses);
+    }
+    catch (...)
+    {
+    }
+    return noErr;
+}
+
+/* ==== MacOSVolumeMixer Class ============================================= */
+MacOSVolumeMixer::MacOSVolumeMixer()
+{
+    // Instruct CoreAudio HAL to deliver property notifications on its own
+    // background thread rather than requiring callers to pump a CFRunLoop.
+    CFRunLoopRef runLoop = nullptr;
+    const AudioObjectPropertyAddress runLoopAddress = {
+        kAudioHardwarePropertyRunLoop,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain
+    };
+    (void)AudioObjectSetPropertyData(
+        kAudioObjectSystemObject,
+        &runLoopAddress,
+        0,
+        nullptr,
+        sizeof(runLoop),
+        &runLoop
+    );
+
+    refreshDevices();
+    refreshProcesses();
+
+    const AudioObjectPropertyAddress systemAddresses[] = {
+        { kAudioHardwarePropertyDevices,             kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+        { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+        { kAudioHardwarePropertyProcessObjectList,   kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+    };
+
+    for (const auto &address : systemAddresses)
+    {
+        if (AudioObjectHasProperty(kAudioObjectSystemObject, &address))
+        {
+            if (AudioObjectAddPropertyListener(kAudioObjectSystemObject, &address, &MacOSVolumeMixer::systemPropertyListenerProc, this) == noErr)
+            {
+                m_registeredSystemListeners.push_back(address);
+            }
+        }
+    }
+}
+
+MacOSVolumeMixer::~MacOSVolumeMixer()
+{
+    // Unregister CoreAudio listeners without holding m_mutex to avoid deadlocks
+    // with in-flight HAL notification callbacks.
+    for (const auto &address : m_registeredSystemListeners)
+    {
+        (void)AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &address, &MacOSVolumeMixer::systemPropertyListenerProc, this);
+    }
+    m_registeredSystemListeners.clear();
+
+    std::set<AudioObjectID> processIdsToUnregister;
+    {
+        LOCK_GUARD(m_mutex);
+        std::swap(processIdsToUnregister, m_trackedProcessObjects);
+    }
+
+    const AudioObjectPropertyAddress procDevicesAddress = {
+        kAudioProcessPropertyDevices,
+        kAudioObjectPropertyScopeOutput,
+        kAudioObjectPropertyElementMain
+    };
+    for (AudioObjectID procId : processIdsToUnregister)
+    {
+        (void)AudioObjectRemovePropertyListener(procId, &procDevicesAddress, &MacOSVolumeMixer::processPropertyListenerProc, this);
+    }
+
+    {
+        LOCK_GUARD(m_mutex);
+        m_devicesByAudioId.clear();
+    }
+}
+
+void
+MacOSVolumeMixer::setPeakSamplingPeriod(std::chrono::milliseconds period)
+{
+    // CoreAudio HAL does not provide passive output peak meters without
+    // requesting Screen & System Audio Recording permission via process taps.
+    LOCK_GUARD(m_mutex);
+    m_peakSamplingPeriod = period;
+}
+
+void
+MacOSVolumeMixer::refreshDevices()
+{
+    const auto allDeviceIds = getPropertyArray<AudioDeviceID>(
+        kAudioObjectSystemObject,
+        kAudioHardwarePropertyDevices,
+        kAudioObjectPropertyScopeGlobal
+    );
+
+    const AudioDeviceID defaultDeviceId = getPropertyData<AudioDeviceID>(
+        kAudioObjectSystemObject,
+        kAudioHardwarePropertyDefaultOutputDevice,
+        kAudioObjectPropertyScopeGlobal
+    ).value_or(kAudioObjectUnknown);
+
+    std::set<AudioDeviceID> currentOutputIds;
+    for (AudioDeviceID deviceId : allDeviceIds)
+    {
+        if (getOutputChannelCount(deviceId) > 0)
+        {
+            currentOutputIds.insert(deviceId);
+        }
+    }
+
+    LOCK_GUARD(m_mutex);
+
+    // Remove unplugged/removed output devices
+    for (auto it = m_devicesByAudioId.begin(); it != m_devicesByAudioId.end();)
+    {
+        if (!currentOutputIds.contains(it->first))
+        {
+            const std::string uid = it->second->getUid();
+            it = m_devicesByAudioId.erase(it);
+            removeDevice(uid);
+        }
+        else
+        {
+            it->second->setDefaultDevice(it->first == defaultDeviceId);
+            ++it;
+        }
+    }
+
+    // Add newly discovered output devices
+    for (AudioDeviceID deviceId : currentOutputIds)
+    {
+        if (!m_devicesByAudioId.contains(deviceId))
+        {
+            auto device = std::make_shared<MacOSAudioDevice>(deviceId, deviceId == defaultDeviceId);
+            m_devicesByAudioId[deviceId] = device;
+            addDevice(device->getUid(), device);
+        }
+    }
+}
+
+void
+MacOSVolumeMixer::refreshDefaultDevice()
+{
+    const AudioDeviceID defaultDeviceId = getPropertyData<AudioDeviceID>(
+        kAudioObjectSystemObject,
+        kAudioHardwarePropertyDefaultOutputDevice,
+        kAudioObjectPropertyScopeGlobal
+    ).value_or(kAudioObjectUnknown);
+
+    LOCK_GUARD(m_mutex);
+    for (auto &entry : m_devicesByAudioId)
+    {
+        entry.second->setDefaultDevice(entry.first == defaultDeviceId);
+    }
+}
+
+void
+MacOSVolumeMixer::refreshProcesses()
+{
+    if (!hasProperty(kAudioObjectSystemObject, kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal))
+    {
+        return;
+    }
+
+    const auto processObjectIds = getPropertyArray<AudioObjectID>(
+        kAudioObjectSystemObject,
+        kAudioHardwarePropertyProcessObjectList,
+        kAudioObjectPropertyScopeGlobal
+    );
+
+    std::set<AudioObjectID> currentProcessSet(processObjectIds.begin(), processObjectIds.end());
+    std::map<AudioDeviceID, std::set<AudioObjectID>> deviceToProcesses;
+
+    for (AudioObjectID procId : currentProcessSet)
+    {
+        const auto outputDevices = getPropertyArray<AudioDeviceID>(
+            procId,
+            kAudioProcessPropertyDevices,
+            kAudioObjectPropertyScopeOutput
+        );
+
+        for (AudioDeviceID devId : outputDevices)
+        {
+            deviceToProcesses[devId].insert(procId);
+        }
+    }
+
+    std::vector<AudioObjectID> removedProcesses;
+    std::vector<AudioObjectID> addedProcesses;
+    {
+        LOCK_GUARD(m_mutex);
+
+        for (auto it = m_trackedProcessObjects.begin(); it != m_trackedProcessObjects.end();)
+        {
+            if (!currentProcessSet.contains(*it))
+            {
+                removedProcesses.push_back(*it);
+                it = m_trackedProcessObjects.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+
+        for (AudioObjectID procId : currentProcessSet)
+        {
+            if (!m_trackedProcessObjects.contains(procId))
+            {
+                addedProcesses.push_back(procId);
+                m_trackedProcessObjects.insert(procId);
+            }
+        }
+
+        for (auto &entry : m_devicesByAudioId)
+        {
+            auto procIt = deviceToProcesses.find(entry.first);
+            if (procIt != deviceToProcesses.end())
+            {
+                entry.second->syncSessions(procIt->second);
+            }
+            else
+            {
+                entry.second->syncSessions({});
+            }
+        }
+    }
+
+    // Add/remove process listeners outside m_mutex
+    const AudioObjectPropertyAddress procDevicesAddress = {
+        kAudioProcessPropertyDevices,
+        kAudioObjectPropertyScopeOutput,
+        kAudioObjectPropertyElementMain
+    };
+
+    for (AudioObjectID procId : removedProcesses)
+    {
+        (void)AudioObjectRemovePropertyListener(procId, &procDevicesAddress, &MacOSVolumeMixer::processPropertyListenerProc, this);
+    }
+
+    for (AudioObjectID procId : addedProcesses)
+    {
+        if (AudioObjectHasProperty(procId, &procDevicesAddress))
+        {
+            (void)AudioObjectAddPropertyListener(procId, &procDevicesAddress, &MacOSVolumeMixer::processPropertyListenerProc, this);
+        }
+    }
+}
+
+void
+MacOSVolumeMixer::onSystemPropertyChanged(
+    UInt32 numberAddresses,
+    const AudioObjectPropertyAddress *addresses
+)
+{
+    if (addresses == nullptr)
+    {
+        return;
+    }
+
+    bool bDevicesChanged = false;
+    bool bDefaultChanged = false;
+    bool bProcessesChanged = false;
+
+    for (UInt32 i = 0; i < numberAddresses; ++i)
+    {
+        switch (addresses[i].mSelector)
+        {
+            case kAudioHardwarePropertyDevices:
+                bDevicesChanged = true;
+                bProcessesChanged = true;
+                break;
+            case kAudioHardwarePropertyDefaultOutputDevice:
+                bDefaultChanged = true;
+                break;
+            case kAudioHardwarePropertyProcessObjectList:
+                bProcessesChanged = true;
+                break;
+            default:
+                break;
+        }
+    }
+
+    if (bDevicesChanged)
+    {
+        refreshDevices();
+    }
+    else if (bDefaultChanged)
+    {
+        refreshDefaultDevice();
+    }
+
+    if (bProcessesChanged)
+    {
+        refreshProcesses();
+    }
+}
+
+void
+MacOSVolumeMixer::onProcessPropertyChanged(
+    AudioObjectID processObjectId,
+    UInt32 numberAddresses,
+    const AudioObjectPropertyAddress *addresses
+)
+{
+    (void)processObjectId;
+    (void)numberAddresses;
+    (void)addresses;
+    refreshProcesses();
+}
+
+OSStatus
+MacOSVolumeMixer::systemPropertyListenerProc(
+    AudioObjectID objectId,
+    UInt32 numberAddresses,
+    const AudioObjectPropertyAddress *addresses,
+    void *clientData
+)
+{
+    (void)objectId;
+    if (clientData == nullptr)
+    {
+        return noErr;
+    }
+
+    try
+    {
+        auto *self = static_cast<MacOSVolumeMixer*>(clientData);
+        self->onSystemPropertyChanged(numberAddresses, addresses);
+    }
+    catch (...)
+    {
+    }
+    return noErr;
+}
+
+OSStatus
+MacOSVolumeMixer::processPropertyListenerProc(
+    AudioObjectID objectId,
+    UInt32 numberAddresses,
+    const AudioObjectPropertyAddress *addresses,
+    void *clientData
+)
+{
+    if (clientData == nullptr)
+    {
+        return noErr;
+    }
+
+    try
+    {
+        auto *self = static_cast<MacOSVolumeMixer*>(clientData);
+        self->onProcessPropertyChanged(objectId, numberAddresses, addresses);
+    }
+    catch (...)
+    {
+    }
+    return noErr;
+}
+
+/* ==== Factory Functions ================================================== */
+std::unique_ptr<VolumeMixer>
+createVolumeMixer()
+{
+    return std::make_unique<MacOSVolumeMixer>();
+}
+
+} // namespace vmx

@@ -14,7 +14,7 @@ C++ Volume Mixer Library for Big OSes.
 
 ## Operating systems
 - Windows
-- macOS (planned)
+- macOS
 
 ## How to use in your project
 

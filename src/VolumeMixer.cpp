@@ -721,7 +721,7 @@ VolumeMixer::removeDevice
     });
 }
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__APPLE__)
 std::unique_ptr<VolumeMixer>
 createVolumeMixer()
 {

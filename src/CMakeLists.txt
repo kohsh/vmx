@@ -7,6 +7,10 @@ add_library(vmx_core
        WindowsVolumeMixer.cpp
        WindowsVolumeMixer.h
     >
+    $<$<PLATFORM_ID:Darwin>:
+       MacOSVolumeMixer.cpp
+       MacOSVolumeMixer.h
+    >
 )
 
 function(add_alias name target)
@@ -19,6 +23,13 @@ add_alias(vmx::core vmx_core)
 target_compile_features(vmx_core PUBLIC cxx_std_20) # required for jthread in WindowsVolumeMixer.h
 
 target_link_libraries(vmx_core PRIVATE $<$<PLATFORM_ID:Windows>:Version>)
+if (APPLE)
+    target_link_libraries(vmx_core PRIVATE
+        "-framework CoreAudio"
+        "-framework AudioToolbox"
+        "-framework CoreFoundation"
+    )
+endif()
 
 target_include_directories(vmx_core PRIVATE $<BUILD_INTERFACE:${include_dir}> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../src>)
 target_include_directories(vmx_core PUBLIC $<BUILD_INTERFACE:${include_dir}>)
