@@ -66,9 +66,9 @@ private:
 private:
     std::function<void(const T&)> m_queuedWorkFunction;
     std::queue<T> m_queue;
-    std::jthread m_thread;
     std::mutex m_mutex;
     std::condition_variable_any m_condition;
+    std::jthread m_thread;
 };
 
 class PeriodicWorkThread
@@ -132,9 +132,9 @@ private:
     std::function<void(void)> m_periodicFunction;
     std::chrono::milliseconds m_period;
     bool m_bPeriodUpdated = false;
-    std::jthread m_thread;
     std::mutex m_mutex;
     std::condition_variable_any m_condition;
+    std::jthread m_thread;
 };
 
 class CoInitializer
