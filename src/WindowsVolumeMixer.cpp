@@ -242,13 +242,20 @@ CAudioSessionEvents::OnDisplayNameChanged
 )
 {
     (void)EventContext;
-    std::string name = utf8_encode(NewDisplayName);
-    if (name.empty() || m_parent.m_bSystemsSoundSession)
+    try
     {
-        name = windowName(m_parent.m_pid, m_parent.m_bSystemsSoundSession);
+        std::string name = NewDisplayName ? utf8_encode(NewDisplayName) : "";
+        if (name.empty() || m_parent.m_bSystemsSoundSession)
+        {
+            name = windowName(m_parent.m_pid, m_parent.m_bSystemsSoundSession);
+        }
+        m_parent.updateName(name.empty() ? m_parent.m_id : name);
+        return S_OK;
     }
-    m_parent.updateName(name.empty() ? m_parent.m_id : name);
-    return S_OK;
+    catch (...)
+    {
+        return E_FAIL;
+    }
 }
 
 HRESULT STDMETHODCALLTYPE
@@ -259,9 +266,16 @@ CAudioSessionEvents::OnIconPathChanged
 )
 {
     (void)EventContext;
-    // todo: re-lookup actual icon path
-    m_parent.updateIconPath(utf8_encode(NewIconPath));
-    return S_OK;
+    try
+    {
+        // todo: re-lookup actual icon path
+        m_parent.updateIconPath(NewIconPath ? utf8_encode(NewIconPath) : "");
+        return S_OK;
+    }
+    catch (...)
+    {
+        return E_FAIL;
+    }
 }
 
 HRESULT STDMETHODCALLTYPE
@@ -273,10 +287,16 @@ CAudioSessionEvents::OnSimpleVolumeChanged
 )
 {
     (void)EventContext;
-    m_parent.updateVolume(NewVolume);
-    m_parent.updateMute(NewMute);
-    return S_OK;
-
+    try
+    {
+        m_parent.updateVolume(NewVolume);
+        m_parent.updateMute(NewMute);
+        return S_OK;
+    }
+    catch (...)
+    {
+        return E_FAIL;
+    }
 }
 
 HRESULT STDMETHODCALLTYPE
@@ -319,8 +339,15 @@ CAudioSessionEvents::OnStateChanged
     AudioSessionState NewState
 )
 {
-    m_parent.updateState(from(NewState));
-    return S_OK;
+    try
+    {
+        m_parent.updateState(from(NewState));
+        return S_OK;
+    }
+    catch (...)
+    {
+        return E_FAIL;
+    }
 }
 
 HRESULT STDMETHODCALLTYPE
@@ -710,11 +737,18 @@ CAudioSessionLifetimeObserver::OnStateChanged
     AudioSessionState NewState
 )
 {
-    if (from(NewState) == AudioSession::State::Expired)
+    try
     {
-        m_parent.markSessionForDeletion(m_id);
+        if (from(NewState) == AudioSession::State::Expired)
+        {
+            m_parent.markSessionForDeletion(m_id);
+        }
+        return S_OK;
     }
-    return S_OK;
+    catch (...)
+    {
+        return E_FAIL;
+    }
 }
 
 HRESULT STDMETHODCALLTYPE
@@ -797,18 +831,29 @@ CAudioSessionNotification::OnSessionCreated
     IAudioSessionControl *NewSession
 )
 {
-    LOCK_GUARD(m_parent.m_mutex);
-    CoInitializer com{};
+    if (!NewSession)
+    {
+        return E_POINTER;
+    }
 
-    auto pWindowsAudioSession = std::make_shared<WindowsAudioSession>(NewSession);
-    m_parent.m_audioSessionsMirror[pWindowsAudioSession->getId()] = pWindowsAudioSession;
-    m_parent.addSession(pWindowsAudioSession->getId(), pWindowsAudioSession);
+    try
+    {
+        LOCK_GUARD(m_parent.m_mutex);
+        CoInitializer com{};
 
+        auto pWindowsAudioSession = std::make_shared<WindowsAudioSession>(NewSession);
+        m_parent.m_audioSessionsMirror[pWindowsAudioSession->getId()] = pWindowsAudioSession;
+        m_parent.addSession(pWindowsAudioSession->getId(), pWindowsAudioSession);
 
-    auto pListener = SmartComPtr<CAudioSessionLifetimeObserver>(new CAudioSessionLifetimeObserver(m_parent, pWindowsAudioSession->getId(), NewSession), false);
-    m_parent.m_audioSessionLifetimeObservers.insert({pWindowsAudioSession->getId(), std::move(pListener)});
+        auto pListener = SmartComPtr<CAudioSessionLifetimeObserver>(new CAudioSessionLifetimeObserver(m_parent, pWindowsAudioSession->getId(), NewSession), false);
+        m_parent.m_audioSessionLifetimeObservers.insert({pWindowsAudioSession->getId(), std::move(pListener)});
 
-    return S_OK;
+        return S_OK;
+    }
+    catch (...)
+    {
+        return E_FAIL;
+    }
 }
 
 /* ==== CAudioEndpointVolumeCallback Class ================================= */
@@ -869,13 +914,19 @@ CAudioEndpointVolumeCallback::OnNotify
     PAUDIO_VOLUME_NOTIFICATION_DATA pNotify
 )
 {
-    if (pNotify)
+    try
     {
-        m_parent.updateVolume(pNotify->fMasterVolume);
-        m_parent.updateMute(pNotify->bMuted);
+        if (pNotify)
+        {
+            m_parent.updateVolume(pNotify->fMasterVolume);
+            m_parent.updateMute(pNotify->bMuted);
+        }
+        return S_OK;
     }
-
-    return S_OK;
+    catch (...)
+    {
+        return E_FAIL;
+    }
 }
 
 /* ==== WindowsVolumeMixer Class =========================================== */
@@ -1058,18 +1109,25 @@ CMMNotificationClient::OnDefaultDeviceChanged
     LPCWSTR pwstrDeviceId
 )
 {
-    if ((flow == eRender) &&
-        (role == eConsole))
+    try
     {
-        LOCK_GUARD(m_parent.m_mutex);
-        std::string deviceId = utf8_encode(pwstrDeviceId);
-        for (auto &entry : m_parent.m_audioDevicesMirror)
+        if ((flow == eRender) &&
+            (role == eConsole))
         {
-            entry.second->updateDefault(deviceId == entry.first);
+            LOCK_GUARD(m_parent.m_mutex);
+            std::string deviceId = pwstrDeviceId ? utf8_encode(pwstrDeviceId) : "";
+            for (auto &entry : m_parent.m_audioDevicesMirror)
+            {
+                entry.second->updateDefault(!deviceId.empty() && deviceId == entry.first);
+            }
         }
-    }
 
-    return S_OK;
+        return S_OK;
+    }
+    catch (...)
+    {
+        return E_FAIL;
+    }
 }
 
 HRESULT STDMETHODCALLTYPE
@@ -1127,16 +1185,28 @@ CMMNotificationClient::OnDeviceRemoved
     LPCWSTR pwstrDeviceId
 )
 {
-    LOCK_GUARD(m_parent.m_mutex);
-    std::string deviceId = utf8_encode(pwstrDeviceId);
-
-    if (m_parent.m_audioDevicesMirror.contains(deviceId))
+    if (!pwstrDeviceId)
     {
-        m_parent.m_audioDevicesMirror.erase(deviceId);
+        return S_OK;
     }
-    m_parent.removeDevice(deviceId);
 
-    return S_OK;
+    try
+    {
+        LOCK_GUARD(m_parent.m_mutex);
+        std::string deviceId = utf8_encode(pwstrDeviceId);
+
+        if (m_parent.m_audioDevicesMirror.contains(deviceId))
+        {
+            m_parent.m_audioDevicesMirror.erase(deviceId);
+        }
+        m_parent.removeDevice(deviceId);
+
+        return S_OK;
+    }
+    catch (...)
+    {
+        return E_FAIL;
+    }
 }
 
 HRESULT STDMETHODCALLTYPE
@@ -1146,15 +1216,27 @@ CMMNotificationClient::OnDeviceStateChanged
     DWORD dwNewState
 )
 {
-    LOCK_GUARD(m_parent.m_mutex);
-    std::string deviceId = utf8_encode(pwstrDeviceId);
-
-    if (m_parent.m_audioDevicesMirror.contains(deviceId))
+    if (!pwstrDeviceId)
     {
-        m_parent.m_audioDevicesMirror[deviceId]->updateState(from(dwNewState));
+        return S_OK;
     }
 
-    return S_OK;
+    try
+    {
+        LOCK_GUARD(m_parent.m_mutex);
+        std::string deviceId = utf8_encode(pwstrDeviceId);
+
+        if (m_parent.m_audioDevicesMirror.contains(deviceId))
+        {
+            m_parent.m_audioDevicesMirror[deviceId]->updateState(from(dwNewState));
+        }
+
+        return S_OK;
+    }
+    catch (...)
+    {
+        return E_FAIL;
+    }
 }
 
 HRESULT STDMETHODCALLTYPE
@@ -1164,22 +1246,37 @@ CMMNotificationClient::OnPropertyValueChanged
     const PROPERTYKEY key
 )
 {
-    LOCK_GUARD(m_parent.m_mutex);
-    std::string deviceId = utf8_encode(pwstrDeviceId);
-
     // Note: this should be compared against PKEY_Device_DeviceDesc, but that isn't as trivial as I'd like :(
     (void)key;
 
-    if (m_parent.m_audioDevicesMirror.contains(deviceId))
+    if (!pwstrDeviceId)
     {
-        CoInitializer com{};
-        PROPVARIANT varString;
-        HRESULT hr = m_parent.m_audioDevicesMirror[deviceId]->m_pPropertyStore->GetValue(PKEY_Device_DeviceDesc, &varString);
-        CHECK_HRESULT(hr);
-        std::string name = utf8_encode(varString.pwszVal);
-        m_parent.m_audioDevicesMirror[deviceId]->updateName(name);
+        return S_OK;
     }
-    return S_OK;
+
+    try
+    {
+        LOCK_GUARD(m_parent.m_mutex);
+        std::string deviceId = utf8_encode(pwstrDeviceId);
+
+        if (m_parent.m_audioDevicesMirror.contains(deviceId))
+        {
+            CoInitializer com{};
+            PROPVARIANT varString;
+            HRESULT hr = m_parent.m_audioDevicesMirror[deviceId]->m_pPropertyStore->GetValue(PKEY_Device_DeviceDesc, &varString);
+            if (FAILED(hr))
+            {
+                return hr;
+            }
+            std::string name = utf8_encode(varString.pwszVal);
+            m_parent.m_audioDevicesMirror[deviceId]->updateName(name);
+        }
+        return S_OK;
+    }
+    catch (...)
+    {
+        return E_FAIL;
+    }
 }
 
 } // namespace vmx
