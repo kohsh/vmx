@@ -1,5 +1,5 @@
 /* ==== Application Includes =============================================== */
-#include <vmx/WindowsVolumeMixer.h>
+#include "WindowsVolumeMixer.h"
 
 /* ==== Standard Library Includes ========================================== */
 #include <stdexcept>
@@ -9,8 +9,6 @@
 #include <vector>
 
 /* ==== Operating System Includes ========================================== */
-// todo do this in cmake instead
-#pragma comment(lib, "Version.lib")
 #include <propidl.h>
 #include <strsafe.h>
 
@@ -1341,6 +1339,13 @@ CMMNotificationClient::OnPropertyValueChanged
     {
         return E_FAIL;
     }
+}
+
+/* ==== Factory Functions ================================================== */
+std::unique_ptr<VolumeMixer>
+createVolumeMixer()
+{
+    return std::make_unique<WindowsVolumeMixer>();
 }
 
 } // namespace vmx

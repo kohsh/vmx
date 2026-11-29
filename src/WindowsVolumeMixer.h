@@ -14,7 +14,9 @@
 
 
 /* ==== Operating System Includes ========================================== */
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <winerror.h>
 #include <combaseapi.h>

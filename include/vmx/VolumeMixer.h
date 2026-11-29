@@ -162,4 +162,7 @@ private: /* Members */
     std::map<std::string /*audioDeviceId*/, std::shared_ptr<AudioDevice>> m_audioDevices;
 };
 
+/* ==== Factory Functions ================================================== */
+std::unique_ptr<VolumeMixer> createVolumeMixer();
+
 } // namespace vmx

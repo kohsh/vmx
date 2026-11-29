@@ -2,7 +2,7 @@
 #include "FTXUIVolumeMixerObserver.h"
 
 /* ==== VMX Includes ======================================================= */
-#include <vmx/WindowsVolumeMixer.h>
+#include <vmx/VolumeMixer.h>
 
 /* ==== Standard Library Includes ========================================== */
 #include <chrono>
@@ -31,9 +31,9 @@ throwableMain
 
     auto screen = ftxui::ScreenInteractive::Fullscreen();
     auto obs = std::make_shared<FTXUIVolumeMixerObserver>(screen);
-    vmx::WindowsVolumeMixer mixer{};
-    mixer.addObserver(obs, true);
-    mixer.setPeakSamplingPeriod(std::chrono::milliseconds(peakSamplingPeriodMillis));
+    auto mixer = vmx::createVolumeMixer();
+    mixer->addObserver(obs, true);
+    mixer->setPeakSamplingPeriod(std::chrono::milliseconds(peakSamplingPeriodMillis));
     screen.Loop(obs->getRenderer());
 
     return EXIT_SUCCESS;

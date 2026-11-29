@@ -6,6 +6,7 @@
 #include <condition_variable>
 #include <functional>
 #include <queue>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 
@@ -719,5 +720,13 @@ VolumeMixer::removeDevice
         obs.onAudioDeviceRemoved(id);
     });
 }
+
+#if !defined(_WIN32)
+std::unique_ptr<VolumeMixer>
+createVolumeMixer()
+{
+    throw std::runtime_error("vmx::createVolumeMixer() is not implemented for this platform");
+}
+#endif
 
 } // namespace vmx

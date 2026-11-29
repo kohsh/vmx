@@ -5,7 +5,7 @@ add_library(vmx_core
     ${include_dir}/vmx/VolumeMixer.h
     $<$<PLATFORM_ID:Windows>:
        WindowsVolumeMixer.cpp
-       ${include_dir}/vmx/WindowsVolumeMixer.h
+       WindowsVolumeMixer.h
     >
 )
 
@@ -17,6 +17,8 @@ endfunction()
 add_alias(vmx::core vmx_core)
 
 target_compile_features(vmx_core PUBLIC cxx_std_20) # required for jthread in WindowsVolumeMixer.h
+
+target_link_libraries(vmx_core PRIVATE $<$<PLATFORM_ID:Windows>:Version>)
 
 target_include_directories(vmx_core PRIVATE $<BUILD_INTERFACE:${include_dir}> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../src>)
 target_include_directories(vmx_core PUBLIC $<BUILD_INTERFACE:${include_dir}>)
