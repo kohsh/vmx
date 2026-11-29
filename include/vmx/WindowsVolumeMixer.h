@@ -41,7 +41,7 @@ public:
     {
         {
             std::lock_guard guard(m_mutex);
-            m_queue.push(workItem);
+            m_queue.push(std::move(workItem));
         }
         m_condition.notify_one();
     }
@@ -98,7 +98,7 @@ private:
     {
         while (true)
         {
-            auto now = std::chrono::system_clock::now();
+            auto now = std::chrono::steady_clock::now();
             std::unique_lock lock(m_mutex);
 
             if (m_period == std::chrono::milliseconds(0))
@@ -277,9 +277,6 @@ class CAudioSessionLifetimeObserver;
 
 class WindowsAudioDevice : public AudioDevice
 {
-public: /* Friends */
-    friend class WindowsVolumeMixer;
-
 public: /* Methods */
     WindowsAudioDevice(IMMDevice *pMMDevice, bool bDefaultDevice);
     std::string getId() const { return m_id; };

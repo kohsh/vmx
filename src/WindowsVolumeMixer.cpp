@@ -626,7 +626,7 @@ WindowsAudioDevice::killSession
         //
         m_audioSessionLifetimeObservers.at(sessionId)->markForDeletion();
     }
-    catch(std::exception e)
+    catch(const std::exception&)
     {
         // TODO Something with this in nice way
         // printf("Exception caught: %s\n", e.what());
@@ -666,8 +666,8 @@ CAudioSessionLifetimeObserver::CAudioSessionLifetimeObserver
   : m_ref(1),
     m_parent(parent),
     m_id(audioSessionId),
-    m_bReadyForDeletion(false),
-    m_pAudioSessionControl{ pAudioSessionControl, true }
+    m_pAudioSessionControl{ pAudioSessionControl, true },
+    m_bReadyForDeletion(false)
 {
     HRESULT hr = m_pAudioSessionControl->RegisterAudioSessionNotification(this);
     CHECK_HRESULT(hr);
@@ -1099,7 +1099,7 @@ WindowsVolumeMixer::peakSample()
             entry.second->peakSample();
         }
     }
-    catch(std::exception e)
+    catch(const std::exception&)
     {
         // TODO Something with this in nice way
         // printf("Exception caught: %s\n", e.what());

@@ -1,6 +1,7 @@
 #pragma once
 
 /* ==== Standard Library Includes ========================================== */
+#include <chrono>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -28,6 +29,7 @@ public: /* Classes */
     class Observer
     {
     public: /* Virtual Methods */
+        virtual ~Observer() = default;
         virtual void onNameChange(std::string name) = 0;
         virtual void onIconPathChange(std::string iconPath) = 0;
         virtual void onStateChange(State state) = 0;
@@ -82,6 +84,7 @@ public: /* Classes */
     class Observer
     {
     public: /* Virtual Methods */
+        virtual ~Observer() = default;
         virtual void onNameChange(std::string name) = 0;
         virtual void onIconPathChange(std::string iconPath) = 0;
         virtual void onStateChange(State state) = 0;
@@ -134,6 +137,7 @@ public: /* Classes */
     class Observer
     {
     public: /* Virtual Methods */
+        virtual ~Observer() = default;
         virtual void onAudioDeviceAdded(const std::string &audioDeviceId, std::weak_ptr<AudioDevice> pAudioDevice) = 0;
         virtual void onAudioDeviceRemoved(const std::string &audioDeviceId) = 0;
     };

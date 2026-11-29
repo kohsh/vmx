@@ -59,7 +59,7 @@ main
     {
         return throwableMain(argc, argv);
     }
-    catch(std::exception e)
+    catch(const std::exception &e)
     {
         fmt::print("{}\n", e.what());
     }
