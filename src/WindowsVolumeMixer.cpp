@@ -5,10 +5,13 @@
 #include <stdexcept>
 #include <algorithm>
 #include <format>
+#include <iterator>
+#include <vector>
 
 /* ==== Operating System Includes ========================================== */
 // todo do this in cmake instead
 #pragma comment(lib, "Version.lib")
+#include <propidl.h>
 #include <strsafe.h>
 
 /* ==== Macros ============================================================= */
@@ -24,6 +27,61 @@
     while (false)
 
 #define LOCK_GUARD(mutex_var) const std::lock_guard<decltype(mutex_var)> lock(mutex_var)
+
+/* ==== Internal RAII Helpers ============================================== */
+namespace
+{
+
+class ScopedPropVariant
+{
+public:
+    ScopedPropVariant()
+    {
+        PropVariantInit(&m_var);
+    }
+
+    ~ScopedPropVariant()
+    {
+        (void)PropVariantClear(&m_var);
+    }
+
+    ScopedPropVariant(const ScopedPropVariant&) = delete;
+    ScopedPropVariant& operator=(const ScopedPropVariant&) = delete;
+
+    PROPVARIANT* ptr() { return &m_var; }
+    const PROPVARIANT& get() const { return m_var; }
+
+private:
+    PROPVARIANT m_var;
+};
+
+class ScopedHandle
+{
+public:
+    explicit ScopedHandle(HANDLE handle)
+      : m_handle(handle)
+    {
+    }
+
+    ~ScopedHandle()
+    {
+        if (m_handle != nullptr && m_handle != INVALID_HANDLE_VALUE)
+        {
+            CloseHandle(m_handle);
+        }
+    }
+
+    ScopedHandle(const ScopedHandle&) = delete;
+    ScopedHandle& operator=(const ScopedHandle&) = delete;
+
+    HANDLE get() const { return m_handle; }
+    explicit operator bool() const { return m_handle != nullptr && m_handle != INVALID_HANDLE_VALUE; }
+
+private:
+    HANDLE m_handle = nullptr;
+};
+
+} // namespace
 
 /* ==== Forward Declarations =============================================== */
 static std::string utf8_encode(const std::wstring &wstr);
@@ -374,7 +432,7 @@ WindowsAudioDevice::WindowsAudioDevice
     m_queuedWorkThread([this](const std::string &str){ killSession(str); })
 {
     HRESULT     hr;
-    PROPVARIANT varString;
+    ScopedPropVariant varString;
     float       volume;
     BOOL        bMuted;
     float       peak;
@@ -436,9 +494,12 @@ WindowsAudioDevice::WindowsAudioDevice
         deviceId = nullptr;
     }
 
-    hr = m_pPropertyStore->GetValue(PKEY_Device_DeviceDesc, &varString);
+    hr = m_pPropertyStore->GetValue(PKEY_Device_DeviceDesc, varString.ptr());
     CHECK_HRESULT(hr);
-    updateName(utf8_encode(varString.pwszVal));
+    if (varString.get().vt == VT_LPWSTR && varString.get().pwszVal != nullptr)
+    {
+        updateName(utf8_encode(varString.get().pwszVal));
+    }
 
     hr = m_pAudioEndpointVolume->GetMasterVolumeLevelScalar(&volume);
     CHECK_HRESULT(hr);
@@ -1262,14 +1323,17 @@ CMMNotificationClient::OnPropertyValueChanged
         if (m_parent.m_audioDevicesMirror.contains(deviceId))
         {
             CoInitializer com{};
-            PROPVARIANT varString;
-            HRESULT hr = m_parent.m_audioDevicesMirror[deviceId]->m_pPropertyStore->GetValue(PKEY_Device_DeviceDesc, &varString);
+            ScopedPropVariant varString;
+            HRESULT hr = m_parent.m_audioDevicesMirror[deviceId]->m_pPropertyStore->GetValue(PKEY_Device_DeviceDesc, varString.ptr());
             if (FAILED(hr))
             {
                 return hr;
             }
-            std::string name = utf8_encode(varString.pwszVal);
-            m_parent.m_audioDevicesMirror[deviceId]->updateName(name);
+            if (varString.get().vt == VT_LPWSTR && varString.get().pwszVal != nullptr)
+            {
+                std::string name = utf8_encode(varString.get().pwszVal);
+                m_parent.m_audioDevicesMirror[deviceId]->updateName(name);
+            }
         }
         return S_OK;
     }
@@ -1302,60 +1366,92 @@ windowName
     bool bSystemsSoundSession
 )
 {
-    std::string ret = "";
-
     struct LANGANDCODEPAGE
     {
         WORD wLanguage;
         WORD wCodePage;
-    } *lpTranslate;
+    };
 
     if (bSystemsSoundSession)
     {
         return "System Sounds";
     }
 
-    HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION , FALSE, processId);
+    ScopedHandle handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId));
     if (!handle)
     {
         return "";
     }
-    char pszFile[MAX_PATH] = "";
-    DWORD len = MAX_PATH;
-    QueryFullProcessImageNameA(handle, 0, pszFile, &len);
-    ret = std::string(pszFile);
-    UINT dwBytes, cbTranslate;
-    DWORD dwSize = GetFileVersionInfoSizeA(pszFile, (DWORD*)&dwBytes);
+
+    std::vector<wchar_t> imagePath(MAX_PATH, L'\0');
+    DWORD len = static_cast<DWORD>(imagePath.size());
+    while (!QueryFullProcessImageNameW(handle.get(), 0, imagePath.data(), &len))
+    {
+        if (GetLastError() == ERROR_INSUFFICIENT_BUFFER && imagePath.size() < 32768)
+        {
+            imagePath.resize(imagePath.size() * 2, L'\0');
+            len = static_cast<DWORD>(imagePath.size());
+            continue;
+        }
+        return "";
+    }
+
+    std::wstring imagePathW(imagePath.data(), len);
+    std::string ret = utf8_encode(imagePathW);
+
+    DWORD dummyHandle = 0;
+    DWORD dwSize = GetFileVersionInfoSizeW(imagePathW.c_str(), &dummyHandle);
     if (dwSize == 0)
     {
         return ret;
     }
-    LPVOID lpData = (LPVOID)malloc(dwSize);
-    ZeroMemory(lpData, dwSize);
-    if (GetFileVersionInfoA(pszFile, 0, dwSize, lpData))
-    {
-        VerQueryValueA(lpData,
-            "\\VarFileInfo\\Translation",
-            (LPVOID*)&lpTranslate,
-            &cbTranslate);
-        char strSubBlock[MAX_PATH] = { 0 };
-        char* lpBuffer;
 
-        for (int i = 0; i < (cbTranslate / sizeof(struct LANGANDCODEPAGE)); i++)
+    std::vector<BYTE> versionData(dwSize, 0);
+    if (GetFileVersionInfoW(imagePathW.c_str(), 0, dwSize, versionData.data()))
+    {
+        LANGANDCODEPAGE *lpTranslate = nullptr;
+        UINT cbTranslate = 0;
+        if (VerQueryValueW(
+                versionData.data(),
+                L"\\VarFileInfo\\Translation",
+                reinterpret_cast<LPVOID*>(&lpTranslate),
+                &cbTranslate) &&
+            lpTranslate != nullptr &&
+            cbTranslate >= sizeof(LANGANDCODEPAGE))
         {
-            StringCchPrintfA(strSubBlock,50,
-                "\\StringFileInfo\\%04x%04x\\FileDescription",
-                lpTranslate[i].wLanguage,
-                lpTranslate[i].wCodePage);
-            VerQueryValueA(lpData,
-                strSubBlock,
-                (void**)&lpBuffer,
-                &dwBytes);
-            ret = std::string(lpBuffer);
+            wchar_t strSubBlock[64] = { 0 };
+            const size_t count = cbTranslate / sizeof(LANGANDCODEPAGE);
+            for (size_t i = 0; i < count; i++)
+            {
+                if (SUCCEEDED(StringCchPrintfW(
+                        strSubBlock,
+                        std::size(strSubBlock),
+                        L"\\StringFileInfo\\%04x%04x\\FileDescription",
+                        lpTranslate[i].wLanguage,
+                        lpTranslate[i].wCodePage)))
+                {
+                    wchar_t *lpBuffer = nullptr;
+                    UINT cchBuffer = 0;
+                    if (VerQueryValueW(
+                            versionData.data(),
+                            strSubBlock,
+                            reinterpret_cast<LPVOID*>(&lpBuffer),
+                            &cchBuffer) &&
+                        lpBuffer != nullptr &&
+                        cchBuffer > 0)
+                    {
+                        std::wstring desc(lpBuffer);
+                        if (!desc.empty())
+                        {
+                            ret = utf8_encode(desc);
+                            break;
+                        }
+                    }
+                }
+            }
         }
     }
-    if (lpData) free(lpData);
-    if (handle) CloseHandle(handle);
+
     return ret;
 }
 
