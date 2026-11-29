@@ -52,6 +52,7 @@ WindowsAudioSession::WindowsAudioSession
     void*               ptr = nullptr;
     LPWSTR              wstring = nullptr;
 
+    ptr = nullptr;
     hr = m_pAudioSessionControl->QueryInterface(
         __uuidof(IAudioSessionControl2),
         &ptr);
@@ -62,12 +63,14 @@ WindowsAudioSession::WindowsAudioSession
     CHECK_HRESULT(hr);
     m_bAudioSessionEventsRegistered = true;
 
+    ptr = nullptr;
     hr = m_pAudioSessionControl->QueryInterface(
         __uuidof(ISimpleAudioVolume),
         &ptr);
     m_pSimpleAudioVolume = { (ISimpleAudioVolume*)ptr, false };
     CHECK_HRESULT(hr);
 
+    ptr = nullptr;
     hr = m_pAudioSessionControl->QueryInterface(
         __uuidof(IAudioMeterInformation),
         &ptr);
@@ -353,6 +356,7 @@ WindowsAudioDevice::WindowsAudioDevice
     LPWSTR      deviceId = nullptr;
     void*       ptr = nullptr;
 
+    ptr = nullptr;
     hr = m_pMMDevice->Activate(
         __uuidof(IAudioSessionManager2),
         CLSCTX_ALL,
@@ -361,6 +365,7 @@ WindowsAudioDevice::WindowsAudioDevice
     m_pAudioSessionManager2 = { (IAudioSessionManager2*)ptr, false };
     CHECK_HRESULT(hr);
 
+    ptr = nullptr;
     hr = m_pAudioSessionManager2->GetSessionEnumerator((IAudioSessionEnumerator**)&ptr);
     m_pAudioSessionEnumerator = { (IAudioSessionEnumerator*)ptr, false };
     CHECK_HRESULT(hr);
@@ -372,6 +377,7 @@ WindowsAudioDevice::WindowsAudioDevice
     hr = m_pAudioSessionEnumerator->GetCount(&sessionCount);
     CHECK_HRESULT(hr);
 
+    ptr = nullptr;
     hr = m_pMMDevice->Activate(
         __uuidof(IAudioEndpointVolume),
         CLSCTX_ALL,
@@ -380,6 +386,7 @@ WindowsAudioDevice::WindowsAudioDevice
     m_pAudioEndpointVolume = { (IAudioEndpointVolume*)ptr, false };
     CHECK_HRESULT(hr);
 
+    ptr = nullptr;
     hr = m_pMMDevice->Activate(
         __uuidof(IAudioMeterInformation),
         CLSCTX_ALL,
@@ -388,15 +395,19 @@ WindowsAudioDevice::WindowsAudioDevice
     m_pAudioMeterInformation = { (IAudioMeterInformation*)ptr, false };
     CHECK_HRESULT(hr);
 
+    ptr = nullptr;
     hr = m_pMMDevice->OpenPropertyStore(STGM_READ, (IPropertyStore**)&ptr);
     m_pPropertyStore = { (IPropertyStore*)ptr, false };
     CHECK_HRESULT(hr);
 
     hr = m_pMMDevice->GetId(&deviceId);
     CHECK_HRESULT(hr);
-    m_id = utf8_encode(deviceId);
-    CoTaskMemFree(deviceId);
-    deviceId = nullptr;
+    if (deviceId)
+    {
+        m_id = utf8_encode(deviceId);
+        CoTaskMemFree(deviceId);
+        deviceId = nullptr;
+    }
 
     hr = m_pPropertyStore->GetValue(PKEY_Device_DeviceDesc, &varString);
     CHECK_HRESULT(hr);
@@ -431,7 +442,7 @@ WindowsAudioDevice::WindowsAudioDevice
     {
         IAudioSessionControl *pSessionControl = nullptr;
 
-        m_pAudioSessionEnumerator->GetSession(i, &pSessionControl);
+        hr = m_pAudioSessionEnumerator->GetSession(i, &pSessionControl);
         SmartComPtr<IAudioSessionControl> cleanup{ pSessionControl, false };
         CHECK_HRESULT(hr);
 
@@ -878,6 +889,7 @@ WindowsVolumeMixer::WindowsVolumeMixer()
     LPWSTR  wstring = nullptr;
     std::string defaultDeviceID;
 
+    ptr = nullptr;
     hr = CoCreateInstance(
         __uuidof(MMDeviceEnumerator),
         nullptr,
@@ -888,6 +900,7 @@ WindowsVolumeMixer::WindowsVolumeMixer()
     CHECK_HRESULT(hr);
 
     // TODO : re-evaluate including ALL devices, not just active ones. I think for proper onDeviceAdded callbacks, we'll want to track ALL devices...
+    ptr = nullptr;
     hr = m_pMMDeviceEnumerator->EnumAudioEndpoints(
         eRender,
         DEVICE_STATE_ACTIVE,
@@ -898,19 +911,28 @@ WindowsVolumeMixer::WindowsVolumeMixer()
     hr = m_pMMDeviceCollection->GetCount(&deviceCount);
     CHECK_HRESULT(hr);
 
-    m_pMMDeviceEnumerator->GetDefaultAudioEndpoint(eRender, eConsole, (IMMDevice**)&ptr);
-    SmartComPtr<IMMDevice> pDefaultMMDevice((IMMDevice*)ptr, false);
-    CHECK_HRESULT(hr);
-
-    hr = pDefaultMMDevice->GetId(&wstring);
-    CHECK_HRESULT(hr);
-    defaultDeviceID = utf8_encode(wstring);
-    CoTaskMemFree(wstring);
-    wstring = nullptr;
+    IMMDevice *pDefaultDeviceRaw = nullptr;
+    hr = m_pMMDeviceEnumerator->GetDefaultAudioEndpoint(eRender, eConsole, &pDefaultDeviceRaw);
+    SmartComPtr<IMMDevice> pDefaultMMDevice(pDefaultDeviceRaw, false);
+    if (hr != E_NOTFOUND)
+    {
+        CHECK_HRESULT(hr);
+        if (pDefaultMMDevice.get())
+        {
+            hr = pDefaultMMDevice->GetId(&wstring);
+            CHECK_HRESULT(hr);
+            if (wstring)
+            {
+                defaultDeviceID = utf8_encode(wstring);
+                CoTaskMemFree(wstring);
+                wstring = nullptr;
+            }
+        }
+    }
 
     for (UINT i = 0; i < deviceCount; i++)
     {
-        bool        bDefaultDevice;
+        bool        bDefaultDevice = false;
         IMMDevice  *pMMDevice = nullptr;
 
         hr = m_pMMDeviceCollection->Item(i, &pMMDevice);
@@ -919,9 +941,12 @@ WindowsVolumeMixer::WindowsVolumeMixer()
 
         hr = pMMDevice->GetId(&wstring);
         CHECK_HRESULT(hr);
-        bDefaultDevice = (utf8_encode(wstring) == defaultDeviceID);
-        CoTaskMemFree(wstring);
-        wstring = nullptr;
+        if (wstring)
+        {
+            bDefaultDevice = (!defaultDeviceID.empty() && utf8_encode(wstring) == defaultDeviceID);
+            CoTaskMemFree(wstring);
+            wstring = nullptr;
+        }
 
         auto pWindowsAudioDevice = std::make_shared<WindowsAudioDevice>(pMMDevice, bDefaultDevice);
         addDevice(pWindowsAudioDevice->getId(), pWindowsAudioDevice);

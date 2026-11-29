@@ -169,7 +169,7 @@ public:
     SmartComPtr(ComClass *pObject, bool bAddRef)
     {
         m_pObject = pObject;
-        if (bAddRef)
+        if (bAddRef && m_pObject)
         {
             m_pObject->AddRef();
         }
