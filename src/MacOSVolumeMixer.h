@@ -2,19 +2,17 @@
 
 /* ==== Application Includes =============================================== */
 #include "MacOSProcessTap.h"
+#include "PeriodicWorkThread.h"
 #include <vmx/VolumeMixer.h>
 
 /* ==== Standard Library Includes ========================================== */
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
-#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <set>
 #include <string>
-#include <thread>
 #include <vector>
 
 /* ==== Operating System Includes ========================================== */
@@ -27,89 +25,6 @@ namespace vmx
 {
 
 /* ==== Helper Classes ===================================================== */
-class MacOSPeriodicWorkThread
-{
-public:
-    // Period of 0 pauses the loop until changed or stopped
-    MacOSPeriodicWorkThread(std::function<void(void)> periodicFunction, std::chrono::milliseconds period)
-      : m_periodicFunction(std::move(periodicFunction)),
-        m_period(period),
-        m_thread(&MacOSPeriodicWorkThread::threadFunc, this)
-    {
-    }
-
-    ~MacOSPeriodicWorkThread()
-    {
-        stop();
-    }
-
-    MacOSPeriodicWorkThread(const MacOSPeriodicWorkThread&) = delete;
-    MacOSPeriodicWorkThread& operator=(const MacOSPeriodicWorkThread&) = delete;
-
-    void changePeriod(std::chrono::milliseconds period)
-    {
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_period = period;
-            m_bPeriodUpdated = true;
-        }
-        m_cv.notify_all();
-    }
-
-    void stop()
-    {
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_bStop = true;
-        }
-        m_cv.notify_all();
-        if (m_thread.joinable())
-        {
-            m_thread.join();
-        }
-    }
-
-private:
-    void threadFunc()
-    {
-        while (true)
-        {
-            const auto now = std::chrono::steady_clock::now();
-            std::unique_lock<std::mutex> lock(m_mutex);
-
-            if (m_period == std::chrono::milliseconds(0))
-            {
-                m_cv.wait(lock, [this] { return m_bStop || m_bPeriodUpdated; });
-            }
-            else
-            {
-                m_cv.wait_until(lock, now + m_period, [this] { return m_bStop || m_bPeriodUpdated; });
-            }
-
-            m_bPeriodUpdated = false;
-            if (m_bStop)
-            {
-                return;
-            }
-            if (m_period == std::chrono::milliseconds(0))
-            {
-                continue;
-            }
-            lock.unlock();
-
-            m_periodicFunction();
-        }
-    }
-
-    std::function<void(void)> m_periodicFunction;
-    std::chrono::milliseconds m_period{0};
-    bool m_bPeriodUpdated = false;
-    bool m_bStop = false;
-    std::mutex m_mutex;
-    std::condition_variable m_cv;
-    std::thread m_thread;
-};
-
 struct MacOSSessionSettings
 {
     float volume = 1.0f;
@@ -283,7 +198,7 @@ private: /* Members */
     std::set<AudioObjectID> m_trackedProcessObjects;
     std::shared_ptr<MacOSSessionStateCache> m_sessionStateCache;
     std::map<AudioDeviceID, std::shared_ptr<MacOSAudioDevice>> m_devicesByAudioId;
-    MacOSPeriodicWorkThread m_peakSamplingThread;
+    PeriodicWorkThread m_peakSamplingThread;
 };
 
 } // namespace vmx

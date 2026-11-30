@@ -1,6 +1,7 @@
 #pragma once
 
 /* ==== Application Includes =============================================== */
+#include "PeriodicWorkThread.h"
 #include <vmx/VolumeMixer.h>
 
 /* ==== Standard Library Includes ========================================== */
@@ -68,72 +69,6 @@ private:
 private:
     std::function<void(const T&)> m_queuedWorkFunction;
     std::queue<T> m_queue;
-    std::mutex m_mutex;
-    std::condition_variable_any m_condition;
-    std::jthread m_thread;
-};
-
-class PeriodicWorkThread
-{
-public:
-    // A period of ZERO is special, means the threaded loop will block until destruction or period is changed
-    PeriodicWorkThread(std::function<void(void)> periodicFunction, std::chrono::milliseconds period)
-      : m_periodicFunction(periodicFunction),
-        m_period(period),
-        m_thread(std::bind_front(&PeriodicWorkThread::periodicThreadFunc, this))
-    {
-    }
-
-    void changePeriod(std::chrono::milliseconds period)
-    {
-        {
-            std::lock_guard guard(m_mutex);
-            m_period = period;
-            m_bPeriodUpdated = true;
-        }
-
-        m_condition.notify_all();
-    }
-
-private:
-    void periodicThreadFunc(std::stop_token stopToken)
-    {
-        while (true)
-        {
-            auto now = std::chrono::steady_clock::now();
-            std::unique_lock lock(m_mutex);
-
-            if (m_period == std::chrono::milliseconds(0))
-            {
-               m_condition.wait(lock, stopToken,
-                    [this](){return m_bPeriodUpdated;});
-            }
-            else
-            {
-               m_condition.wait_until(lock, stopToken, now + m_period,
-                    [this](){return m_bPeriodUpdated;});
-            }
-            m_bPeriodUpdated = false;
-            if (stopToken.stop_requested())
-            {
-                lock.unlock();
-                return;
-            }
-            if (m_period == std::chrono::milliseconds(0))
-            {
-                lock.unlock();
-                continue;
-            }
-            lock.unlock();
-
-            m_periodicFunction();
-        }
-    }
-
-private:
-    std::function<void(void)> m_periodicFunction;
-    std::chrono::milliseconds m_period;
-    bool m_bPeriodUpdated = false;
     std::mutex m_mutex;
     std::condition_variable_any m_condition;
     std::jthread m_thread;

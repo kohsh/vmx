@@ -6,6 +6,7 @@ endif()
 
 add_library(vmx_core
     VolumeMixer.cpp
+    PeriodicWorkThread.h
     ${include_dir}/vmx/VolumeMixer.h
     $<$<PLATFORM_ID:Windows>:
        WindowsVolumeMixer.cpp
