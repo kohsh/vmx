@@ -18,10 +18,14 @@ FetchContent_MakeAvailable(ftxui)
 # ------------------------------------------------------------------------------
 
 # --- Fetch CLI11 --------------------------------------------------------------
+set(CLI11_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(CLI11_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(CLI11_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+set(CLI11_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
   cli11
   GIT_REPOSITORY https://github.com/CLIUtils/CLI11
-  GIT_TAG        v2.3.2
+  GIT_TAG        v2.7.2
 )
 FetchContent_MakeAvailable(cli11)
 # ------------------------------------------------------------------------------

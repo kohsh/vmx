@@ -197,8 +197,7 @@ WindowsAudioDevice::killSession
     {
         // Delete any CAudioSessionLifetimeObserver that is already marked for deletion
         std::erase_if(m_audioSessionLifetimeObservers, [](const auto& item) {
-            auto const& [key, value] = item;
-            return value->isReadyForDeletion();
+            return item.second->isReadyForDeletion();
         });
 
         // Delete the session associated with the id
