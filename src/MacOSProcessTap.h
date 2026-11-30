@@ -34,6 +34,8 @@ public: /* Methods */
     static constexpr const char* kAggregateUidPrefix = "com.vmx.tap-aggregate.";
 
 private: /* Methods */
+    struct RecoveryState;
+
     MacOSProcessTap(
         AudioObjectID processObjectId,
         AudioDeviceID targetDeviceId,
@@ -41,6 +43,11 @@ private: /* Methods */
     );
     bool startLocked(bool bMuteWhenTapped);
     void stopLocked();
+    void registerTargetListeners();
+    void unregisterTargetListeners();
+    void registerAggregateListenersLocked();
+    void unregisterAggregateListenersLocked();
+    void handleDeviceConfigurationChange();
     bool needsInterception() const;
     void updateInterceptionMode();
 
@@ -72,11 +79,13 @@ private: /* Members */
     bool m_bInterceptionEnabled = false;
     UInt32 m_tapInputBufferOffset = 0;
 
+    std::atomic<bool> m_bDestroyed{false};
     std::atomic<bool> m_bAudioObserved{false};
     std::atomic<bool> m_bPassthroughActive{false};
     std::atomic<float> m_targetVolume{1.0f};
     std::atomic<bool> m_bMuted{false};
     std::atomic<float> m_peakAccumulator{0.0f};
+    std::unique_ptr<RecoveryState> m_recovery;
 
     // Accessed exclusively on CoreAudio's real-time IO thread (or while stopped)
     float m_currentGain = 1.0f;

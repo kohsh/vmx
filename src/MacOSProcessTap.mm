@@ -11,6 +11,7 @@
 #import <CoreAudio/AudioHardwareTapping.h>
 #import <CoreAudio/CATapDescription.h>
 #import <Foundation/Foundation.h>
+#include <dispatch/dispatch.h>
 
 namespace vmx
 {
@@ -127,7 +128,36 @@ float measureRawPeak(const AudioBufferList *inInputData, UInt32 inOffset) noexce
     return peak;
 }
 
+bool isDeviceAlive(AudioDeviceID deviceId)
+{
+    const AudioObjectPropertyAddress address = {
+        kAudioDevicePropertyDeviceIsAlive,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain
+    };
+    if (!AudioObjectHasProperty(deviceId, &address))
+    {
+        return true;
+    }
+
+    UInt32 alive = 0;
+    UInt32 dataSize = sizeof(alive);
+    if (AudioObjectGetPropertyData(deviceId, &address, 0, nullptr, &dataSize, &alive) != noErr)
+    {
+        return false;
+    }
+    return alive != 0;
+}
+
 } // namespace
+
+struct MacOSProcessTap::RecoveryState
+{
+    dispatch_queue_t queue = nullptr;
+    AudioObjectPropertyListenerBlock listenerBlock = nil;
+    std::vector<AudioObjectPropertyAddress> targetAddresses;
+    std::vector<AudioObjectPropertyAddress> aggregateAddresses;
+};
 
 MacOSProcessTap::MacOSProcessTap(
     AudioObjectID processObjectId,
@@ -136,8 +166,26 @@ MacOSProcessTap::MacOSProcessTap(
 )
   : m_processObjectId(processObjectId),
     m_targetDeviceId(targetDeviceId),
-    m_targetDeviceUid(std::move(targetDeviceUid))
+    m_targetDeviceUid(std::move(targetDeviceUid)),
+    m_recovery(std::make_unique<RecoveryState>())
 {
+    m_recovery->queue = dispatch_queue_create("com.vmx.macos.tap-recovery", DISPATCH_QUEUE_SERIAL);
+    m_recovery->listenerBlock = ^(UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses)
+    {
+        (void)numberAddresses;
+        (void)addresses;
+        if (m_bDestroyed.load(std::memory_order_acquire))
+        {
+            return;
+        }
+        try
+        {
+            handleDeviceConfigurationChange();
+        }
+        catch (...)
+        {
+        }
+    };
 }
 
 std::unique_ptr<MacOSProcessTap>
@@ -150,22 +198,173 @@ MacOSProcessTap::create(
     auto tap = std::unique_ptr<MacOSProcessTap>(
         new MacOSProcessTap(processObjectId, targetDeviceId, targetDeviceUid)
     );
-    std::lock_guard<std::mutex> lock(tap->m_lifecycleMutex);
-    // Start in CATapUnmuted passive monitoring mode so the tapped application
-    // is never silenced if macOS TCC audio capture permission has not been
-    // granted yet. Once non-zero audio is observed from the tap, volume/mute
-    // changes will seamlessly switch the tap to CATapMutedWhenTapped.
-    if (!tap->startLocked(/*bMuteWhenTapped=*/false))
     {
-        return nullptr;
+        std::lock_guard<std::mutex> lock(tap->m_lifecycleMutex);
+        // Start in CATapUnmuted passive monitoring mode so the tapped application
+        // is never silenced if macOS TCC audio capture permission has not been
+        // granted yet. Once non-zero audio is observed from the tap, volume/mute
+        // changes will seamlessly switch the tap to CATapMutedWhenTapped.
+        if (!tap->startLocked(/*bMuteWhenTapped=*/false))
+        {
+            return nullptr;
+        }
     }
+    tap->registerTargetListeners();
     return tap;
 }
 
 MacOSProcessTap::~MacOSProcessTap()
 {
+    m_bDestroyed.store(true, std::memory_order_release);
+    unregisterTargetListeners();
+
+    if (m_recovery && m_recovery->queue != nullptr)
+    {
+        dispatch_sync(m_recovery->queue, ^{});
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(m_lifecycleMutex);
+        stopLocked();
+    }
+
+    if (m_recovery && m_recovery->queue != nullptr)
+    {
+        dispatch_sync(m_recovery->queue, ^{});
+    }
+}
+
+void
+MacOSProcessTap::registerTargetListeners()
+{
+    if (!m_recovery || m_recovery->queue == nullptr || m_recovery->listenerBlock == nil ||
+        m_targetDeviceId == kAudioObjectUnknown)
+    {
+        return;
+    }
+
+    const AudioObjectPropertyAddress addresses[] = {
+        { kAudioDevicePropertyNominalSampleRate,   kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+        { kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeInput,  kAudioObjectPropertyElementMain },
+        { kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain },
+        { kAudioDevicePropertyDeviceIsAlive,       kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+    };
+
+    for (const auto &address : addresses)
+    {
+        if (AudioObjectHasProperty(m_targetDeviceId, &address))
+        {
+            if (AudioObjectAddPropertyListenerBlock(
+                    m_targetDeviceId, &address, m_recovery->queue, m_recovery->listenerBlock) == noErr)
+            {
+                m_recovery->targetAddresses.push_back(address);
+            }
+        }
+    }
+}
+
+void
+MacOSProcessTap::unregisterTargetListeners()
+{
+    if (!m_recovery || m_recovery->queue == nullptr || m_recovery->listenerBlock == nil)
+    {
+        return;
+    }
+
+    for (const auto &address : m_recovery->targetAddresses)
+    {
+        (void)AudioObjectRemovePropertyListenerBlock(
+            m_targetDeviceId, &address, m_recovery->queue, m_recovery->listenerBlock);
+    }
+    m_recovery->targetAddresses.clear();
+}
+
+void
+MacOSProcessTap::registerAggregateListenersLocked()
+{
+    if (!m_recovery || m_recovery->queue == nullptr || m_recovery->listenerBlock == nil ||
+        m_aggregateDeviceId == kAudioObjectUnknown)
+    {
+        return;
+    }
+
+    const AudioObjectPropertyAddress addresses[] = {
+        { kAudioDevicePropertyDeviceIsAlive,     kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+        { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+    };
+
+    for (const auto &address : addresses)
+    {
+        if (AudioObjectHasProperty(m_aggregateDeviceId, &address))
+        {
+            if (AudioObjectAddPropertyListenerBlock(
+                    m_aggregateDeviceId, &address, m_recovery->queue, m_recovery->listenerBlock) == noErr)
+            {
+                m_recovery->aggregateAddresses.push_back(address);
+            }
+        }
+    }
+}
+
+void
+MacOSProcessTap::unregisterAggregateListenersLocked()
+{
+    if (!m_recovery || m_recovery->queue == nullptr || m_recovery->listenerBlock == nil ||
+        m_aggregateDeviceId == kAudioObjectUnknown)
+    {
+        return;
+    }
+
+    for (const auto &address : m_recovery->aggregateAddresses)
+    {
+        (void)AudioObjectRemovePropertyListenerBlock(
+            m_aggregateDeviceId, &address, m_recovery->queue, m_recovery->listenerBlock);
+    }
+    m_recovery->aggregateAddresses.clear();
+}
+
+void
+MacOSProcessTap::handleDeviceConfigurationChange()
+{
     std::lock_guard<std::mutex> lock(m_lifecycleMutex);
+    if (m_bDestroyed.load(std::memory_order_acquire))
+    {
+        return;
+    }
+
+    if (!isDeviceAlive(m_targetDeviceId))
+    {
+        stopLocked();
+        return;
+    }
+
+    const bool wantInterception =
+        m_bAudioObserved.load(std::memory_order_relaxed) && needsInterception();
+
     stopLocked();
+
+    if (wantInterception)
+    {
+        m_currentGain = m_bMuted.load(std::memory_order_relaxed)
+            ? 0.0f
+            : m_targetVolume.load(std::memory_order_relaxed);
+        m_bPassthroughActive.store(true, std::memory_order_relaxed);
+        if (startLocked(/*bMuteWhenTapped=*/true))
+        {
+            m_bInterceptionEnabled = true;
+            return;
+        }
+        m_bPassthroughActive.store(false, std::memory_order_relaxed);
+        m_bInterceptionEnabled = false;
+    }
+    else
+    {
+        m_currentGain = 1.0f;
+        m_bPassthroughActive.store(false, std::memory_order_relaxed);
+        m_bInterceptionEnabled = false;
+    }
+
+    (void)startLocked(/*bMuteWhenTapped=*/false);
 }
 
 void
@@ -377,6 +576,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
             }
 
             m_bStarted = true;
+            registerAggregateListenersLocked();
             return true;
         }
     }
@@ -390,6 +590,8 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
 void
 MacOSProcessTap::stopLocked()
 {
+    unregisterAggregateListenersLocked();
+
     if (m_bStarted && m_aggregateDeviceId != kAudioObjectUnknown && m_ioProcId != nullptr)
     {
         (void)AudioDeviceStop(m_aggregateDeviceId, m_ioProcId);
