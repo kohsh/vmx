@@ -23,6 +23,34 @@ static std::string percentStr(float value)
     return fmt::format("{:3}%", percent(value));
 }
 
+class OnChangeSlider : public ftxui::ComponentBase
+{
+public:
+    OnChangeSlider(float *value, std::function<void(float)> onChange)
+      : m_value(value),
+        m_onChange(std::move(onChange)),
+        m_slider(ftxui::Slider("", value, 0.0f, 1.0f, 0.01f))
+    {
+        Add(m_slider);
+    }
+
+    bool OnEvent(ftxui::Event event) override
+    {
+        const unsigned int before = percent(*m_value);
+        const bool handled = ftxui::ComponentBase::OnEvent(event);
+        if (handled && percent(*m_value) != before && m_onChange)
+        {
+            m_onChange(*m_value);
+        }
+        return handled;
+    }
+
+private:
+    float *m_value;
+    std::function<void(float)> m_onChange;
+    ftxui::Component m_slider;
+};
+
 /* ==== FTXUIAudioSessionObserver Methods ================================== */
 FTXUIAudioSessionObserver::FTXUIAudioSessionObserver
 (
@@ -45,21 +73,18 @@ FTXUIAudioSessionObserver::FTXUIAudioSessionObserver
 
     m_mutedCheckbox = ftxui::Checkbox("", &m_bMuted, cOption);
     m_volumeControl = 0;
-    m_volumeSlider = ftxui::Slider("", &m_volumeControl, 0.0f, 1.0f, 0.01f);
+    m_volumeSlider = ftxui::Make<OnChangeSlider>(&m_volumeControl, [this](float newVolume)
+    {
+        if (auto ptr = m_pAudioSession.lock())
+        {
+            ptr->changeVolume(newVolume);
+        }
+    });
     m_component = ftxui::Container::Vertical({m_volumeSlider, m_mutedCheckbox});
 
     m_renderer = ftxui::Renderer(m_component, [this]
     {
         LOCK_GUARD(m_mutex);
-
-        // Indicates that TUI changed the volume, we need to update volume mixer state
-        if (percent(m_volumeControl) != percent(m_volume))
-        {
-            if (auto ptr = m_pAudioSession.lock())
-            {
-                ptr->changeVolume(m_volumeControl);
-            }
-        }
 
         std::string title = m_name;
         if (m_controlCapability == vmx::AudioSession::ControlCapability::PendingAuthorization)
@@ -223,7 +248,13 @@ FTXUIAudioDeviceObserver::FTXUIAudioDeviceObserver
 
     m_mutedCheckbox = ftxui::Checkbox("", &m_bMuted, cOption);
     m_volumeControl = 0;
-    m_volumeSlider = ftxui::Slider("", &m_volumeControl, 0.0f, 1.0f, 0.01f);
+    m_volumeSlider = ftxui::Make<OnChangeSlider>(&m_volumeControl, [this](float newVolume)
+    {
+        if (auto ptr = m_pAudioDevice.lock())
+        {
+            ptr->changeVolume(newVolume);
+        }
+    });
     auto deviceComponents = ftxui::Container::Vertical({m_volumeSlider, m_mutedCheckbox});
 
     auto deviceRender = ftxui::Renderer(deviceComponents, [this]()
@@ -242,17 +273,6 @@ FTXUIAudioDeviceObserver::FTXUIAudioDeviceObserver
     m_renderer = ftxui::Renderer(m_allComponents, [this]
     {
         LOCK_GUARD(m_mutex);
-
-        // Indicates that TUI changed the volume, we need to update volume mixer state
-        if (percent(m_volumeControl) != percent(m_volume))
-        {
-            if (auto ptr = m_pAudioDevice.lock())
-            {
-                ptr->changeVolume(m_volumeControl);
-            }
-        }
-        std::string defaultStr = m_bIsDefaultDevice ? " (default)" : "";
-
         return ftxui::vbox(
             {
                 ftxui::separatorDouble(),
