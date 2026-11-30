@@ -93,7 +93,13 @@ private:
                 task = std::move(m_queue.front());
                 m_queue.pop();
             }
-            task();
+            try
+            {
+                task();
+            }
+            catch (...)
+            {
+            }
         }
     }
 
@@ -148,7 +154,13 @@ dispatchToObservers(
             {
                 if (auto sptr = wptr.lock())
                 {
-                    fn(*sptr);
+                    try
+                    {
+                        fn(*sptr);
+                    }
+                    catch (...)
+                    {
+                    }
                 }
             }
         }
