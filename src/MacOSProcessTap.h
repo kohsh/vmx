@@ -3,6 +3,7 @@
 /* ==== Standard Library Includes ========================================== */
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <string>
 
 /* ==== Operating System Includes ========================================== */
@@ -29,16 +30,19 @@ public: /* Methods */
     void setMute(bool bMuted);
     float consumePeak();
     bool isActive() const { return m_bStarted; }
+    bool isAuthorized() const { return m_bAudioObserved.load(std::memory_order_relaxed); }
     static constexpr const char* kAggregateUidPrefix = "com.vmx.tap-aggregate.";
 
 private: /* Methods */
-    MacOSProcessTap() = default;
-    bool start(
+    MacOSProcessTap(
         AudioObjectID processObjectId,
         AudioDeviceID targetDeviceId,
-        const std::string &targetDeviceUid
+        std::string targetDeviceUid
     );
-    void stop();
+    bool startLocked(bool bMuteWhenTapped);
+    void stopLocked();
+    bool needsInterception() const;
+    void ensureInterceptionIfReady();
 
     OSStatus processAudio(
         const AudioBufferList *inInputData,
@@ -56,17 +60,25 @@ private: /* Methods */
     ) noexcept;
 
 private: /* Members */
+    std::mutex m_lifecycleMutex;
+    AudioObjectID m_processObjectId = kAudioObjectUnknown;
+    AudioDeviceID m_targetDeviceId = kAudioObjectUnknown;
+    std::string m_targetDeviceUid;
+
     AudioObjectID m_tapId = kAudioObjectUnknown;
     AudioDeviceID m_aggregateDeviceId = kAudioObjectUnknown;
     AudioDeviceIOProcID m_ioProcId = nullptr;
     bool m_bStarted = false;
+    bool m_bInterceptionEnabled = false;
     UInt32 m_tapInputBufferOffset = 0;
 
+    std::atomic<bool> m_bAudioObserved{false};
+    std::atomic<bool> m_bPassthroughActive{false};
     std::atomic<float> m_targetVolume{1.0f};
     std::atomic<bool> m_bMuted{false};
     std::atomic<float> m_peakAccumulator{0.0f};
 
-    // Accessed exclusively on CoreAudio's real-time IO thread
+    // Accessed exclusively on CoreAudio's real-time IO thread (or while stopped)
     float m_currentGain = 1.0f;
 };
 

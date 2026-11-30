@@ -73,7 +73,42 @@ void zeroOutputBuffers(AudioBufferList *outOutputData) noexcept
     }
 }
 
+float measureRawPeak(const AudioBufferList *inInputData, UInt32 inOffset) noexcept
+{
+    float peak = 0.0f;
+    for (UInt32 b = inOffset; b < inInputData->mNumberBuffers; ++b)
+    {
+        const AudioBuffer &inBuf = inInputData->mBuffers[b];
+        if (inBuf.mData == nullptr || inBuf.mDataByteSize < sizeof(float))
+        {
+            continue;
+        }
+        const auto *src = static_cast<const float*>(inBuf.mData);
+        const UInt32 sampleCount = inBuf.mDataByteSize / sizeof(float);
+        for (UInt32 i = 0; i < sampleCount; ++i)
+        {
+            const float absSample = std::fabs(src[i]);
+            if (absSample > peak)
+            {
+                peak = absSample;
+            }
+        }
+    }
+    return peak;
+}
+
 } // namespace
+
+MacOSProcessTap::MacOSProcessTap(
+    AudioObjectID processObjectId,
+    AudioDeviceID targetDeviceId,
+    std::string targetDeviceUid
+)
+  : m_processObjectId(processObjectId),
+    m_targetDeviceId(targetDeviceId),
+    m_targetDeviceUid(std::move(targetDeviceUid))
+{
+}
 
 std::unique_ptr<MacOSProcessTap>
 MacOSProcessTap::create(
@@ -82,8 +117,15 @@ MacOSProcessTap::create(
     const std::string &targetDeviceUid
 )
 {
-    auto tap = std::unique_ptr<MacOSProcessTap>(new MacOSProcessTap());
-    if (!tap->start(processObjectId, targetDeviceId, targetDeviceUid))
+    auto tap = std::unique_ptr<MacOSProcessTap>(
+        new MacOSProcessTap(processObjectId, targetDeviceId, targetDeviceUid)
+    );
+    std::lock_guard<std::mutex> lock(tap->m_lifecycleMutex);
+    // Start in CATapUnmuted passive monitoring mode so the tapped application
+    // is never silenced if macOS TCC audio capture permission has not been
+    // granted yet. Once non-zero audio is observed from the tap, volume/mute
+    // changes will seamlessly switch the tap to CATapMutedWhenTapped.
+    if (!tap->startLocked(/*bMuteWhenTapped=*/false))
     {
         return nullptr;
     }
@@ -92,53 +134,89 @@ MacOSProcessTap::create(
 
 MacOSProcessTap::~MacOSProcessTap()
 {
-    stop();
+    std::lock_guard<std::mutex> lock(m_lifecycleMutex);
+    stopLocked();
 }
 
 void
 MacOSProcessTap::setVolume(float volume)
 {
     m_targetVolume.store(std::clamp(volume, 0.0f, 1.0f), std::memory_order_relaxed);
+    ensureInterceptionIfReady();
 }
 
 void
 MacOSProcessTap::setMute(bool bMuted)
 {
     m_bMuted.store(bMuted, std::memory_order_relaxed);
+    ensureInterceptionIfReady();
 }
 
 float
 MacOSProcessTap::consumePeak()
 {
+    ensureInterceptionIfReady();
     return std::clamp(m_peakAccumulator.exchange(0.0f, std::memory_order_relaxed), 0.0f, 1.0f);
 }
 
 bool
-MacOSProcessTap::start(
-    AudioObjectID processObjectId,
-    AudioDeviceID targetDeviceId,
-    const std::string &targetDeviceUid
-)
+MacOSProcessTap::needsInterception() const
+{
+    return m_bMuted.load(std::memory_order_relaxed) ||
+           m_targetVolume.load(std::memory_order_relaxed) < 0.999f;
+}
+
+void
+MacOSProcessTap::ensureInterceptionIfReady()
+{
+    if (!m_bAudioObserved.load(std::memory_order_relaxed) || !needsInterception())
+    {
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(m_lifecycleMutex);
+    if (m_bInterceptionEnabled || !m_bStarted)
+    {
+        return;
+    }
+
+    stopLocked();
+    m_currentGain = m_bMuted.load(std::memory_order_relaxed)
+        ? 0.0f
+        : m_targetVolume.load(std::memory_order_relaxed);
+    m_bPassthroughActive.store(true, std::memory_order_relaxed);
+
+    if (startLocked(/*bMuteWhenTapped=*/true))
+    {
+        m_bInterceptionEnabled = true;
+    }
+    else
+    {
+        m_bPassthroughActive.store(false, std::memory_order_relaxed);
+        (void)startLocked(/*bMuteWhenTapped=*/false);
+    }
+}
+
+bool
+MacOSProcessTap::startLocked(bool bMuteWhenTapped)
 {
     if (@available(macOS 14.2, *))
     {
         @autoreleasepool
         {
-            if (targetDeviceUid.empty() || processObjectId == kAudioObjectUnknown)
+            if (m_targetDeviceUid.empty() || m_processObjectId == kAudioObjectUnknown)
             {
                 return false;
             }
 
-            NSString *nsDeviceUid = [NSString stringWithUTF8String:targetDeviceUid.c_str()];
+            NSString *nsDeviceUid = [NSString stringWithUTF8String:m_targetDeviceUid.c_str()];
             if (nsDeviceUid == nil)
             {
                 return false;
             }
 
-            // Create a private stereo mixdown tap of this process that mutes
-            // the process's direct hardware path while our IOProc is running.
             CATapDescription *tapDescription = [[CATapDescription alloc]
-                initStereoMixdownOfProcesses:@[ @(processObjectId) ]];
+                initStereoMixdownOfProcesses:@[ @(m_processObjectId) ]];
             if (tapDescription == nil)
             {
                 return false;
@@ -146,9 +224,9 @@ MacOSProcessTap::start(
 
             NSUUID *tapUuid = [NSUUID UUID];
             tapDescription.UUID = tapUuid;
-            tapDescription.name = [NSString stringWithFormat:@"vmx-tap-%u", static_cast<unsigned int>(processObjectId)];
+            tapDescription.name = [NSString stringWithFormat:@"vmx-tap-%u", static_cast<unsigned int>(m_processObjectId)];
             tapDescription.privateTap = YES;
-            tapDescription.muteBehavior = CATapMutedWhenTapped;
+            tapDescription.muteBehavior = bMuteWhenTapped ? CATapMutedWhenTapped : CATapUnmuted;
 
             AudioObjectID createdTapId = kAudioObjectUnknown;
             OSStatus status = AudioHardwareCreateProcessTap(tapDescription, &createdTapId);
@@ -158,7 +236,6 @@ MacOSProcessTap::start(
             }
             m_tapId = createdTapId;
 
-            // Read the tap's authoritative UID string (falls back to UUID string)
             NSString *nsTapUid = tapUuid.UUIDString;
             {
                 const AudioObjectPropertyAddress uidAddr = {
@@ -177,12 +254,12 @@ MacOSProcessTap::start(
             // If the target hardware device also exposes input buffers (e.g. a
             // combined USB interface), its input buffers precede the tap's
             // input buffers inside the aggregate device's inInputData list.
-            m_tapInputBufferOffset = getInputBufferCount(targetDeviceId);
+            m_tapInputBufferOffset = getInputBufferCount(m_targetDeviceId);
 
             NSString *nsAggUid = [NSString stringWithFormat:@"%s%@",
                 kAggregateUidPrefix, [NSUUID UUID].UUIDString];
             NSString *nsAggName = [NSString stringWithFormat:@"vmx-tap-agg-%u",
-                static_cast<unsigned int>(processObjectId)];
+                static_cast<unsigned int>(m_processObjectId)];
 
             NSDictionary *subDeviceDict = @{
                 @(kAudioSubDeviceUIDKey): nsDeviceUid,
@@ -209,7 +286,7 @@ MacOSProcessTap::start(
             );
             if (status != noErr || createdAggId == kAudioObjectUnknown)
             {
-                stop();
+                stopLocked();
                 return false;
             }
             m_aggregateDeviceId = createdAggId;
@@ -222,14 +299,14 @@ MacOSProcessTap::start(
             );
             if (status != noErr || m_ioProcId == nullptr)
             {
-                stop();
+                stopLocked();
                 return false;
             }
 
             status = AudioDeviceStart(m_aggregateDeviceId, m_ioProcId);
             if (status != noErr)
             {
-                stop();
+                stopLocked();
                 return false;
             }
 
@@ -239,15 +316,13 @@ MacOSProcessTap::start(
     }
     else
     {
-        (void)processObjectId;
-        (void)targetDeviceId;
-        (void)targetDeviceUid;
+        (void)bMuteWhenTapped;
         return false;
     }
 }
 
 void
-MacOSProcessTap::stop()
+MacOSProcessTap::stopLocked()
 {
     if (m_bStarted && m_aggregateDeviceId != kAudioObjectUnknown && m_ioProcId != nullptr)
     {
@@ -285,8 +360,7 @@ MacOSProcessTap::processAudio(
 {
     zeroOutputBuffers(outOutputData);
 
-    if (inInputData == nullptr || outOutputData == nullptr ||
-        inInputData->mNumberBuffers == 0 || outOutputData->mNumberBuffers == 0)
+    if (inInputData == nullptr || inInputData->mNumberBuffers == 0)
     {
         return noErr;
     }
@@ -294,6 +368,26 @@ MacOSProcessTap::processAudio(
     const UInt32 inOffset = (m_tapInputBufferOffset < inInputData->mNumberBuffers)
         ? m_tapInputBufferOffset
         : 0;
+
+    // In passive CATapUnmuted mode, only measure peak levels and verify that
+    // non-zero audio is arriving (confirming TCC authorization); leave
+    // outOutputData silent so the tapped app is neither silenced nor doubled.
+    if (!m_bPassthroughActive.load(std::memory_order_relaxed))
+    {
+        const float rawPeak = measureRawPeak(inInputData, inOffset);
+        if (rawPeak > 0.0f)
+        {
+            m_bAudioObserved.store(true, std::memory_order_relaxed);
+            updateAtomicMax(m_peakAccumulator, rawPeak);
+        }
+        return noErr;
+    }
+
+    if (outOutputData == nullptr || outOutputData->mNumberBuffers == 0)
+    {
+        return noErr;
+    }
+
     const UInt32 inBufCount = inInputData->mNumberBuffers - inOffset;
     const UInt32 outBufCount = outOutputData->mNumberBuffers;
 
@@ -345,7 +439,6 @@ MacOSProcessTap::processAudio(
                         blockPeak = absSample;
                     }
                 }
-                // Duplicate mono tap into stereo output if needed
                 if (inCh == 1 && outCh >= 2)
                 {
                     dst[f * outCh + 1] = dst[f * outCh];

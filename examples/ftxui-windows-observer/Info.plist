@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.vmx.example.ftxui-observer</string>
+    <key>CFBundleName</key>
+    <string>vmx_example_ftxui_windows_observer</string>
+    <key>CFBundleExecutable</key>
+    <string>vmx_example_ftxui_windows_observer</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>vmx requires System Audio Recording access to monitor peak levels and control per-application volume and mute.</string>
+</dict>
+</plist>

@@ -50,3 +50,16 @@ target_link_libraries(vmx_example_ftxui_windows_observer
 )
 
 set_target_properties(vmx_example_ftxui_windows_observer PROPERTIES CXX_STANDARD 20)
+
+if(APPLE)
+  target_link_options(vmx_example_ftxui_windows_observer PRIVATE
+    "LINKER:-sectcreate,__TEXT,__info_plist,${CMAKE_CURRENT_SOURCE_DIR}/Info.plist"
+  )
+  set_property(TARGET vmx_example_ftxui_windows_observer APPEND PROPERTY
+    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist"
+  )
+  add_custom_command(TARGET vmx_example_ftxui_windows_observer POST_BUILD
+    COMMAND codesign --force --sign - $<TARGET_FILE:vmx_example_ftxui_windows_observer>
+    COMMENT "Ad-hoc signing vmx_example_ftxui_windows_observer to bind embedded Info.plist"
+  )
+endif()
