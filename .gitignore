@@ -30,3 +30,9 @@
 *.exe
 *.out
 *.app
+
+# Build directories
+build/
+
+# macOS metadata
+.DS_Store
