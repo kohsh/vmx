@@ -11,6 +11,7 @@
 
 /* ==== Operating System Includes ========================================== */
 #include <libproc.h>
+#include <unistd.h>
 
 /* ==== Macros ============================================================= */
 #define LOCK_GUARD(mutex_var) const std::lock_guard<decltype(mutex_var)> lock(mutex_var)
@@ -310,7 +311,11 @@ std::string resolveProcessName(pid_t pid, const std::string &bundleId, std::stri
 } // namespace
 
 /* ==== MacOSAudioSession Class ============================================ */
-MacOSAudioSession::MacOSAudioSession(AudioObjectID processObjectId)
+MacOSAudioSession::MacOSAudioSession(
+    AudioObjectID processObjectId,
+    AudioDeviceID targetDeviceId,
+    const std::string &targetDeviceUid
+)
   : m_processObjectId(processObjectId),
     m_id(std::to_string(processObjectId))
 {
@@ -329,7 +334,11 @@ MacOSAudioSession::MacOSAudioSession(AudioObjectID processObjectId)
     updateName(name.empty() ? m_id : name);
     updateIconPath(appPath);
 
-    // CoreAudio HAL does not expose native per-process volume/mute controls.
+    // Create a TCC-gated CoreAudio process tap for per-session volume, mute,
+    // and peak metering. Degrades gracefully if TCC permission is denied or
+    // the OS does not support process tapping.
+    m_processTap = MacOSProcessTap::create(m_processObjectId, targetDeviceId, targetDeviceUid);
+
     updateVolume(1.0f);
     updateMute(false);
     updatePeakSample(0.0f);
@@ -359,21 +368,40 @@ MacOSAudioSession::~MacOSAudioSession()
         (void)AudioObjectRemovePropertyListener(m_processObjectId, &address, &MacOSAudioSession::propertyListenerProc, this);
     }
     m_registeredListeners.clear();
+
+    m_processTap.reset();
 }
 
 void
 MacOSAudioSession::changeVolume(float volume)
 {
-    // CoreAudio HAL does not provide native per-process volume attenuation
-    // without an AudioServerPlugIn virtual driver or process tap.
-    (void)volume;
+    LOCK_GUARD(m_mutex);
+    const float clamped = std::clamp(volume, 0.0f, 1.0f);
+    if (m_processTap)
+    {
+        m_processTap->setVolume(clamped);
+    }
+    updateVolume(clamped);
 }
 
 void
 MacOSAudioSession::changeMute(bool bMuted)
 {
-    // CoreAudio HAL does not provide native per-process mute control.
-    (void)bMuted;
+    LOCK_GUARD(m_mutex);
+    if (m_processTap)
+    {
+        m_processTap->setMute(bMuted);
+    }
+    updateMute(bMuted);
+}
+
+float
+MacOSAudioSession::peakSample()
+{
+    LOCK_GUARD(m_mutex);
+    const float peak = m_processTap ? m_processTap->consumePeak() : 0.0f;
+    updatePeakSample(peak);
+    return peak;
 }
 
 void
@@ -508,33 +536,91 @@ MacOSAudioDevice::setDefaultDevice(bool bDefaultDevice)
 void
 MacOSAudioDevice::syncSessions(const std::set<AudioObjectID> &activeProcessObjectIds)
 {
+    std::vector<std::shared_ptr<MacOSAudioSession>> removedSessions;
+    std::vector<std::string> removedSessionIds;
+    std::vector<AudioObjectID> toCreate;
+
+    {
+        LOCK_GUARD(m_mutex);
+
+        // Identify sessions no longer outputting to this device
+        for (auto it = m_sessions.begin(); it != m_sessions.end();)
+        {
+            if (!activeProcessObjectIds.contains(it->first))
+            {
+                removedSessionIds.push_back(it->second->getId());
+                removedSessions.push_back(std::move(it->second));
+                it = m_sessions.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+
+        // Identify newly observed sessions outputting to this device
+        for (AudioObjectID procId : activeProcessObjectIds)
+        {
+            if (!m_sessions.contains(procId))
+            {
+                toCreate.push_back(procId);
+            }
+        }
+    }
+
+    for (const auto &sessionId : removedSessionIds)
+    {
+        removeSession(sessionId);
+    }
+    // Destroy removed sessions (and their process taps) outside m_mutex
+    removedSessions.clear();
+
+    // Create new sessions (and their process taps) outside m_mutex
+    std::vector<std::pair<AudioObjectID, std::shared_ptr<MacOSAudioSession>>> createdSessions;
+    createdSessions.reserve(toCreate.size());
+    for (AudioObjectID procId : toCreate)
+    {
+        createdSessions.emplace_back(procId, std::make_shared<MacOSAudioSession>(procId, m_deviceId, m_uid));
+    }
+
+    std::vector<std::shared_ptr<MacOSAudioSession>> duplicateSessions;
+    if (!createdSessions.empty())
+    {
+        LOCK_GUARD(m_mutex);
+        for (auto &entry : createdSessions)
+        {
+            auto [it, inserted] = m_sessions.emplace(entry.first, entry.second);
+            if (inserted)
+            {
+                addSession(entry.second->getId(), entry.second);
+            }
+            else
+            {
+                duplicateSessions.push_back(std::move(entry.second));
+            }
+        }
+    }
+    duplicateSessions.clear();
+}
+
+void
+MacOSAudioDevice::peakSample()
+{
     LOCK_GUARD(m_mutex);
-
-    // Remove sessions no longer outputting to this device
-    for (auto it = m_sessions.begin(); it != m_sessions.end();)
+    float maxSessionPeak = 0.0f;
+    for (auto &entry : m_sessions)
     {
-        if (!activeProcessObjectIds.contains(it->first))
+        const float sessionPeak = entry.second->peakSample();
+        if (sessionPeak > maxSessionPeak)
         {
-            const std::string sessionId = it->second->getId();
-            it = m_sessions.erase(it);
-            removeSession(sessionId);
-        }
-        else
-        {
-            ++it;
+            maxSessionPeak = sessionPeak;
         }
     }
 
-    // Add newly observed sessions outputting to this device
-    for (AudioObjectID procId : activeProcessObjectIds)
-    {
-        if (!m_sessions.contains(procId))
-        {
-            auto session = std::make_shared<MacOSAudioSession>(procId);
-            m_sessions[procId] = session;
-            addSession(session->getId(), session);
-        }
-    }
+    const float devicePeak = m_cachedMuted.load(std::memory_order_relaxed)
+        ? 0.0f
+        : std::clamp(maxSessionPeak * m_cachedVolume.load(std::memory_order_relaxed), 0.0f, 1.0f);
+    updatePeakSample(devicePeak);
 }
 
 float
@@ -650,14 +736,18 @@ void
 MacOSAudioDevice::refreshVolume()
 {
     LOCK_GUARD(m_mutex);
-    updateVolume(readVolume());
+    const float vol = readVolume();
+    m_cachedVolume.store(vol, std::memory_order_relaxed);
+    updateVolume(vol);
 }
 
 void
 MacOSAudioDevice::refreshMute()
 {
     LOCK_GUARD(m_mutex);
-    updateMute(readMute());
+    const bool muted = readMute();
+    m_cachedMuted.store(muted, std::memory_order_relaxed);
+    updateMute(muted);
 }
 
 void
@@ -685,7 +775,9 @@ MacOSAudioDevice::changeVolume(float volume)
         }
     }
 
-    updateVolume(readVolume());
+    const float actualVolume = readVolume();
+    m_cachedVolume.store(actualVolume, std::memory_order_relaxed);
+    updateVolume(actualVolume);
 }
 
 void
@@ -709,7 +801,9 @@ MacOSAudioDevice::changeMute(bool bMuted)
         }
     }
 
-    updateMute(readMute());
+    const bool actualMuted = readMute();
+    m_cachedMuted.store(actualMuted, std::memory_order_relaxed);
+    updateMute(actualMuted);
 }
 
 void
@@ -774,6 +868,7 @@ MacOSAudioDevice::propertyListenerProc(
 
 /* ==== MacOSVolumeMixer Class ============================================= */
 MacOSVolumeMixer::MacOSVolumeMixer()
+  : m_peakSamplingThread([this]() { peakSample(); }, std::chrono::milliseconds(0))
 {
     // Instruct CoreAudio HAL to deliver property notifications on its own
     // background thread rather than requiring callers to pump a CFRunLoop.
@@ -815,6 +910,8 @@ MacOSVolumeMixer::MacOSVolumeMixer()
 
 MacOSVolumeMixer::~MacOSVolumeMixer()
 {
+    m_peakSamplingThread.stop();
+
     // Unregister CoreAudio listeners without holding m_mutex to avoid deadlocks
     // with in-flight HAL notification callbacks.
     for (const auto &address : m_registeredSystemListeners)
@@ -839,19 +936,28 @@ MacOSVolumeMixer::~MacOSVolumeMixer()
         (void)AudioObjectRemovePropertyListener(procId, &procDevicesAddress, &MacOSVolumeMixer::processPropertyListenerProc, this);
     }
 
+    std::map<AudioDeviceID, std::shared_ptr<MacOSAudioDevice>> devicesToDestroy;
     {
         LOCK_GUARD(m_mutex);
-        m_devicesByAudioId.clear();
+        std::swap(devicesToDestroy, m_devicesByAudioId);
     }
+    devicesToDestroy.clear();
 }
 
 void
 MacOSVolumeMixer::setPeakSamplingPeriod(std::chrono::milliseconds period)
 {
-    // CoreAudio HAL does not provide passive output peak meters without
-    // requesting Screen & System Audio Recording permission via process taps.
+    m_peakSamplingThread.changePeriod(period);
+}
+
+void
+MacOSVolumeMixer::peakSample()
+{
     LOCK_GUARD(m_mutex);
-    m_peakSamplingPeriod = period;
+    for (auto &entry : m_devicesByAudioId)
+    {
+        entry.second->peakSample();
+    }
 }
 
 void
@@ -872,40 +978,87 @@ MacOSVolumeMixer::refreshDevices()
     std::set<AudioDeviceID> currentOutputIds;
     for (AudioDeviceID deviceId : allDeviceIds)
     {
+        // Skip our own private tap aggregate devices
+        if (auto uid = getStringProperty(deviceId, kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal))
+        {
+            if (uid->starts_with(MacOSProcessTap::kAggregateUidPrefix))
+            {
+                continue;
+            }
+        }
+
         if (getOutputChannelCount(deviceId) > 0)
         {
             currentOutputIds.insert(deviceId);
         }
     }
 
-    LOCK_GUARD(m_mutex);
+    std::vector<std::shared_ptr<MacOSAudioDevice>> removedDevices;
+    std::vector<std::string> removedDeviceUids;
+    std::vector<AudioDeviceID> devicesToCreate;
 
-    // Remove unplugged/removed output devices
-    for (auto it = m_devicesByAudioId.begin(); it != m_devicesByAudioId.end();)
     {
-        if (!currentOutputIds.contains(it->first))
+        LOCK_GUARD(m_mutex);
+
+        // Remove unplugged/removed output devices
+        for (auto it = m_devicesByAudioId.begin(); it != m_devicesByAudioId.end();)
         {
-            const std::string uid = it->second->getUid();
-            it = m_devicesByAudioId.erase(it);
-            removeDevice(uid);
+            if (!currentOutputIds.contains(it->first))
+            {
+                removedDeviceUids.push_back(it->second->getUid());
+                removedDevices.push_back(std::move(it->second));
+                it = m_devicesByAudioId.erase(it);
+            }
+            else
+            {
+                it->second->setDefaultDevice(it->first == defaultDeviceId);
+                ++it;
+            }
         }
-        else
+
+        // Identify newly discovered output devices
+        for (AudioDeviceID deviceId : currentOutputIds)
         {
-            it->second->setDefaultDevice(it->first == defaultDeviceId);
-            ++it;
+            if (!m_devicesByAudioId.contains(deviceId))
+            {
+                devicesToCreate.push_back(deviceId);
+            }
         }
     }
 
-    // Add newly discovered output devices
-    for (AudioDeviceID deviceId : currentOutputIds)
+    for (const auto &uid : removedDeviceUids)
     {
-        if (!m_devicesByAudioId.contains(deviceId))
+        removeDevice(uid);
+    }
+    // Destroy removed devices (and their sessions/taps) outside m_mutex
+    removedDevices.clear();
+
+    // Create newly discovered devices outside m_mutex
+    std::vector<std::pair<AudioDeviceID, std::shared_ptr<MacOSAudioDevice>>> createdDevices;
+    createdDevices.reserve(devicesToCreate.size());
+    for (AudioDeviceID deviceId : devicesToCreate)
+    {
+        createdDevices.emplace_back(deviceId, std::make_shared<MacOSAudioDevice>(deviceId, deviceId == defaultDeviceId));
+    }
+
+    std::vector<std::shared_ptr<MacOSAudioDevice>> duplicateDevices;
+    if (!createdDevices.empty())
+    {
+        LOCK_GUARD(m_mutex);
+        for (auto &entry : createdDevices)
         {
-            auto device = std::make_shared<MacOSAudioDevice>(deviceId, deviceId == defaultDeviceId);
-            m_devicesByAudioId[deviceId] = device;
-            addDevice(device->getUid(), device);
+            auto [it, inserted] = m_devicesByAudioId.emplace(entry.first, entry.second);
+            if (inserted)
+            {
+                addDevice(entry.second->getUid(), entry.second);
+            }
+            else
+            {
+                duplicateDevices.push_back(std::move(entry.second));
+            }
         }
     }
+    duplicateDevices.clear();
 }
 
 void
@@ -938,11 +1091,24 @@ MacOSVolumeMixer::refreshProcesses()
         kAudioObjectPropertyScopeGlobal
     );
 
-    std::set<AudioObjectID> currentProcessSet(processObjectIds.begin(), processObjectIds.end());
+    const pid_t selfPid = getpid();
+    std::set<AudioObjectID> currentProcessSet;
     std::map<AudioDeviceID, std::set<AudioObjectID>> deviceToProcesses;
 
-    for (AudioObjectID procId : currentProcessSet)
+    for (AudioObjectID procId : processObjectIds)
     {
+        // Never tap our own process (which outputs tapped audio via our private
+        // aggregate devices), otherwise we would create a feedback loop.
+        if (auto pid = getPropertyData<pid_t>(procId, kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal))
+        {
+            if (*pid == selfPid)
+            {
+                continue;
+            }
+        }
+
+        currentProcessSet.insert(procId);
+
         const auto outputDevices = getPropertyArray<AudioDeviceID>(
             procId,
             kAudioProcessPropertyDevices,
@@ -957,6 +1123,7 @@ MacOSVolumeMixer::refreshProcesses()
 
     std::vector<AudioObjectID> removedProcesses;
     std::vector<AudioObjectID> addedProcesses;
+    std::vector<std::pair<AudioDeviceID, std::shared_ptr<MacOSAudioDevice>>> devicesSnapshot;
     {
         LOCK_GUARD(m_mutex);
 
@@ -982,17 +1149,24 @@ MacOSVolumeMixer::refreshProcesses()
             }
         }
 
-        for (auto &entry : m_devicesByAudioId)
+        devicesSnapshot.reserve(m_devicesByAudioId.size());
+        for (const auto &entry : m_devicesByAudioId)
         {
-            auto procIt = deviceToProcesses.find(entry.first);
-            if (procIt != deviceToProcesses.end())
-            {
-                entry.second->syncSessions(procIt->second);
-            }
-            else
-            {
-                entry.second->syncSessions({});
-            }
+            devicesSnapshot.emplace_back(entry.first, entry.second);
+        }
+    }
+
+    // Sync device sessions (which may create/destroy process taps) outside m_mutex
+    for (auto &entry : devicesSnapshot)
+    {
+        auto procIt = deviceToProcesses.find(entry.first);
+        if (procIt != deviceToProcesses.end())
+        {
+            entry.second->syncSessions(procIt->second);
+        }
+        else
+        {
+            entry.second->syncSessions({});
         }
     }
 
