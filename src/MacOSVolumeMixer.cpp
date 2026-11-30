@@ -501,7 +501,8 @@ MacOSAudioSession::onPropertyChanged(
 
 /* ==== MacOSAudioDevice Class ============================================= */
 MacOSAudioDevice::MacOSAudioDevice(AudioDeviceID deviceId, bool bDefaultDevice)
-  : m_deviceId(deviceId)
+  : m_deviceId(deviceId),
+    m_outputChannelCount(getOutputChannelCount(deviceId))
 {
     if (auto uid = getStringProperty(m_deviceId, kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal))
     {
@@ -541,11 +542,12 @@ MacOSAudioDevice::MacOSAudioDevice(AudioDeviceID deviceId, bool bDefaultDevice)
     registerListenerIfPresent({ kAudioDevicePropertyJackIsConnected,                    kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain });
     registerListenerIfPresent({ kAudioHardwareServiceDeviceProperty_VirtualMainVolume,  kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain });
     registerListenerIfPresent({ kAudioDevicePropertyVolumeScalar,                       kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain });
-    registerListenerIfPresent({ kAudioDevicePropertyVolumeScalar,                       kAudioObjectPropertyScopeOutput, 1 });
-    registerListenerIfPresent({ kAudioDevicePropertyVolumeScalar,                       kAudioObjectPropertyScopeOutput, 2 });
     registerListenerIfPresent({ kAudioDevicePropertyMute,                               kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain });
-    registerListenerIfPresent({ kAudioDevicePropertyMute,                               kAudioObjectPropertyScopeOutput, 1 });
-    registerListenerIfPresent({ kAudioDevicePropertyMute,                               kAudioObjectPropertyScopeOutput, 2 });
+    for (AudioObjectPropertyElement ch = 1; ch <= m_outputChannelCount; ++ch)
+    {
+        registerListenerIfPresent({ kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, ch });
+        registerListenerIfPresent({ kAudioDevicePropertyMute,         kAudioObjectPropertyScopeOutput, ch });
+    }
 }
 
 MacOSAudioDevice::~MacOSAudioDevice()
@@ -704,10 +706,10 @@ MacOSAudioDevice::readVolume() const
         return std::clamp(static_cast<float>(*vol), 0.0f, 1.0f);
     }
 
-    // Fall back to stereo channel volume average if no main volume control exists
+    // Fall back to per-channel volume average across all output channels if no main volume control exists
     float sum = 0.0f;
-    int count = 0;
-    for (AudioObjectPropertyElement ch = 1; ch <= 2; ++ch)
+    UInt32 count = 0;
+    for (AudioObjectPropertyElement ch = 1; ch <= m_outputChannelCount; ++ch)
     {
         if (auto vol = getPropertyData<Float32>(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, ch))
         {
@@ -733,7 +735,7 @@ MacOSAudioDevice::readMute() const
 
     bool anyPresent = false;
     bool allMuted = true;
-    for (AudioObjectPropertyElement ch = 1; ch <= 2; ++ch)
+    for (AudioObjectPropertyElement ch = 1; ch <= m_outputChannelCount; ++ch)
     {
         if (auto muted = getPropertyData<UInt32>(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, ch))
         {
@@ -834,7 +836,7 @@ MacOSAudioDevice::changeVolume(float volume)
     }
     else
     {
-        for (AudioObjectPropertyElement ch = 1; ch <= 2; ++ch)
+        for (AudioObjectPropertyElement ch = 1; ch <= m_outputChannelCount; ++ch)
         {
             if (isPropertySettable(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, ch))
             {
@@ -860,7 +862,7 @@ MacOSAudioDevice::changeMute(bool bMuted)
     }
     else
     {
-        for (AudioObjectPropertyElement ch = 1; ch <= 2; ++ch)
+        for (AudioObjectPropertyElement ch = 1; ch <= m_outputChannelCount; ++ch)
         {
             if (isPropertySettable(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, ch))
             {

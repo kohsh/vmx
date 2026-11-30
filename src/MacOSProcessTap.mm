@@ -20,6 +20,36 @@ namespace
 
 constexpr float kGainRampStep = 1.0f / 128.0f;
 
+bool isFloat32LinearPcm(const AudioStreamBasicDescription &asbd) noexcept
+{
+    return asbd.mFormatID == kAudioFormatLinearPCM &&
+           (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0 &&
+           asbd.mBitsPerChannel == 32 &&
+           asbd.mChannelsPerFrame > 0 &&
+           asbd.mSampleRate > 0.0;
+}
+
+bool getStreamFormat(
+    AudioObjectID objectId,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    AudioStreamBasicDescription &outAsbd
+)
+{
+    const AudioObjectPropertyAddress address = {
+        selector,
+        scope,
+        kAudioObjectPropertyElementMain
+    };
+    if (!AudioObjectHasProperty(objectId, &address))
+    {
+        return false;
+    }
+
+    UInt32 dataSize = sizeof(outAsbd);
+    return AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, &outAsbd) == noErr;
+}
+
 UInt32 getInputBufferCount(AudioDeviceID deviceId)
 {
     const AudioObjectPropertyAddress address = {
@@ -236,6 +266,14 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
             }
             m_tapId = createdTapId;
 
+            AudioStreamBasicDescription tapAsbd{};
+            if (getStreamFormat(m_tapId, kAudioTapPropertyFormat, kAudioObjectPropertyScopeGlobal, tapAsbd) &&
+                !isFloat32LinearPcm(tapAsbd))
+            {
+                stopLocked();
+                return false;
+            }
+
             NSString *nsTapUid = tapUuid.UUIDString;
             {
                 const AudioObjectPropertyAddress uidAddr = {
@@ -290,6 +328,14 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
                 return false;
             }
             m_aggregateDeviceId = createdAggId;
+
+            AudioStreamBasicDescription outputAsbd{};
+            if (getStreamFormat(m_aggregateDeviceId, kAudioDevicePropertyStreamFormat, kAudioObjectPropertyScopeOutput, outputAsbd) &&
+                !isFloat32LinearPcm(outputAsbd))
+            {
+                stopLocked();
+                return false;
+            }
 
             status = AudioDeviceCreateIOProcID(
                 m_aggregateDeviceId,

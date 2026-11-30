@@ -176,6 +176,7 @@ private: /* Members */
     std::recursive_mutex m_mutex;
     std::atomic<bool> m_bDestroyed{false};
     AudioDeviceID m_deviceId = kAudioObjectUnknown;
+    UInt32 m_outputChannelCount = 0;
     std::string m_uid;
     std::atomic<float> m_cachedVolume{1.0f};
     std::atomic<bool> m_cachedMuted{false};
