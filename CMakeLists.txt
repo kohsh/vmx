@@ -12,9 +12,11 @@ include(CMakePackageConfigHelpers)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     option(VMX_BUILD_EXAMPLES    "whether or not examples should be built" ON)
+    option(VMX_BUILD_TESTS       "whether or not unit tests should be built" ON)
     option(VMX_BUILD_SRC_PACKAGE "whether or not the source package should be built" ON)
     option(VMX_INSTALL           "whether or not install targets should be generated" ON)
 else()
+    option(VMX_BUILD_TESTS       "whether or not unit tests should be built" OFF)
     option(VMX_INSTALL           "whether or not install targets should be generated" OFF)
 endif()
 
@@ -32,6 +34,11 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
 
     if(VMX_BUILD_EXAMPLES)
         add_subdirectory(examples)
+    endif()
+
+    if(VMX_BUILD_TESTS)
+        enable_testing()
+        add_subdirectory(tests)
     endif()
 endif()
 
