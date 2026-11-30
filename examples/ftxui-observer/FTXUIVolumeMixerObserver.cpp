@@ -180,10 +180,12 @@ FTXUIAudioDeviceObserver::FTXUIAudioDeviceObserver
     const std::string &deviceId,
     std::weak_ptr<vmx::AudioDevice> pAudioDevice,
     std::function<void(void)> updateScreenFunc,
-    std::function<void(std::function<void(void)>)> runOnUiThreadFunc
+    std::function<void(std::function<void(void)>)> runOnUiThreadFunc,
+    std::function<void(void)> onBecameDefaultFunc
 )
   : m_updateScreenFunc(std::move(updateScreenFunc)),
     m_runOnUiThreadFunc(std::move(runOnUiThreadFunc)),
+    m_onBecameDefaultFunc(std::move(onBecameDefaultFunc)),
     m_pAudioDevice(pAudioDevice),
     m_deviceId(deviceId)
 {
@@ -314,6 +316,10 @@ void FTXUIAudioDeviceObserver::onDefaultChange
     {
         LOCK_GUARD(m_mutex);
         m_bIsDefaultDevice = bIsDefaultDevice;
+    }
+    if (bIsDefaultDevice && m_onBecameDefaultFunc)
+    {
+        m_onBecameDefaultFunc();
     }
     m_updateScreenFunc();
 }
@@ -524,20 +530,47 @@ FTXUIVolumeMixerObserver::onAudioDeviceAdded
                 }
             };
 
+            auto onDefaultFn = [weakSelf, audioDeviceId]()
+            {
+                if (auto s = weakSelf.lock())
+                {
+                    s->runOnUiThread([weakSelf, audioDeviceId]()
+                    {
+                        auto self2 = weakSelf.lock();
+                        if (!self2 || self2->m_bSelectedInitialDefault)
+                        {
+                            return;
+                        }
+                        auto it = self2->m_audioDeviceObservers.find(audioDeviceId);
+                        if (it == self2->m_audioDeviceObservers.end())
+                        {
+                            return;
+                        }
+                        auto targetEntry = it->second->getMenuEntry();
+                        for (size_t i = 0; i < self2->m_menu->ChildCount(); ++i)
+                        {
+                            if (self2->m_menu->ChildAt(i) == targetEntry)
+                            {
+                                self2->m_menuSelection = static_cast<int>(i);
+                                self2->m_bSelectedInitialDefault = true;
+                                break;
+                            }
+                        }
+                    });
+                }
+            };
+
             auto pObserver = std::make_shared<FTXUIAudioDeviceObserver>(
                 audioDeviceId,
                 pAudioDevice,
                 std::move(updateFn),
-                std::move(postFn)
+                std::move(postFn),
+                std::move(onDefaultFn)
             );
-            ptr->addObserver(pObserver, true);
             self->m_audioDeviceObservers[audioDeviceId] = pObserver;
             self->m_tabs->Add(pObserver->getRenderer());
             self->m_menu->Add(pObserver->getMenuEntry());
-            if (pObserver->isDefaultDevice())
-            {
-                self->m_menuSelection = (int)(self->m_menu->ChildCount() - 1);
-            }
+            ptr->addObserver(pObserver, true);
         }
     });
 }

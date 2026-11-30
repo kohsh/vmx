@@ -189,47 +189,49 @@ AudioSession::addObserver
         return;
     }
 
-    std::string name;
-    std::string iconPath;
-    State state = State::Unknown;
-    float volume = 0.0f;
-    bool bMuted = false;
-    float peak = 0.0f;
+    LOCK_GUARD(m_mutex);
+    std::weak_ptr<AudioSession::Observer> ptr = pObserver;
 
+    auto is_equal =
+        [&](const std::weak_ptr<Observer>& wptr)
+        {
+            return wptr.lock() == pObserver;
+        };
+
+    if (std::find_if(m_observers.begin(), m_observers.end(), is_equal) == m_observers.end())
     {
-        LOCK_GUARD(m_mutex);
-        std::weak_ptr<AudioSession::Observer> ptr = pObserver;
-
-        auto is_equal =
-            [&](const std::weak_ptr<Observer>& wptr)
-            {
-                return wptr.lock() == pObserver;
-            };
-
-        if (std::find_if(m_observers.begin(), m_observers.end(), is_equal) == m_observers.end())
-        {
-            m_observers.push_back(ptr);
-        }
-
-        if (bNotifyNow)
-        {
-            name = m_name;
-            iconPath = m_iconPath;
-            state = m_state;
-            volume = m_volume;
-            bMuted = m_bMuted;
-            peak = m_peak;
-        }
+        m_observers.push_back(ptr);
     }
 
-    if (bNotifyNow)
+    if (bNotifyNow && m_dispatcher)
     {
-        pObserver->onNameChange(name);
-        pObserver->onIconPathChange(iconPath);
-        pObserver->onStateChange(state);
-        pObserver->onVolumeChange(volume);
-        pObserver->onMuteChange(bMuted);
-        pObserver->onPeakSample(peak);
+        std::string name = m_name;
+        std::string iconPath = m_iconPath;
+        State state = m_state;
+        float volume = m_volume;
+        bool bMuted = m_bMuted;
+        float peak = m_peak;
+
+        m_dispatcher->enqueue(
+            [weakObs = std::move(ptr),
+             name = std::move(name),
+             iconPath = std::move(iconPath),
+             state,
+             volume,
+             bMuted,
+             peak]()
+            {
+                if (auto obs = weakObs.lock())
+                {
+                    obs->onNameChange(name);
+                    obs->onIconPathChange(iconPath);
+                    obs->onStateChange(state);
+                    obs->onVolumeChange(volume);
+                    obs->onMuteChange(bMuted);
+                    obs->onPeakSample(peak);
+                }
+            }
+        );
     }
 }
 
@@ -259,14 +261,10 @@ AudioSession::updateName
     std::string name
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
-    {
-        LOCK_GUARD(m_mutex);
-        if (m_name == name) return;
-        m_name = name;
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [val = std::move(name)](Observer &obs) {
+    LOCK_GUARD(m_mutex);
+    if (m_name == name) return;
+    m_name = name;
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [val = std::move(name)](Observer &obs) {
         obs.onNameChange(val);
     });
 }
@@ -277,14 +275,10 @@ AudioSession::updateIconPath
     std::string iconPath
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
-    {
-        LOCK_GUARD(m_mutex);
-        if (m_iconPath == iconPath) return;
-        m_iconPath = iconPath;
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [val = std::move(iconPath)](Observer &obs) {
+    LOCK_GUARD(m_mutex);
+    if (m_iconPath == iconPath) return;
+    m_iconPath = iconPath;
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [val = std::move(iconPath)](Observer &obs) {
         obs.onIconPathChange(val);
     });
 }
@@ -295,14 +289,10 @@ AudioSession::updateState
     AudioSession::State state
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
-    {
-        LOCK_GUARD(m_mutex);
-        if (m_state == state) return;
-        m_state = state;
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [state](Observer &obs) {
+    LOCK_GUARD(m_mutex);
+    if (m_state == state) return;
+    m_state = state;
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [state](Observer &obs) {
         obs.onStateChange(state);
     });
 }
@@ -313,14 +303,10 @@ AudioSession::updateVolume
     float volume
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
-    {
-        LOCK_GUARD(m_mutex);
-        if (m_volume == volume) return;
-        m_volume = volume;
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [volume](Observer &obs) {
+    LOCK_GUARD(m_mutex);
+    if (m_volume == volume) return;
+    m_volume = volume;
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [volume](Observer &obs) {
         obs.onVolumeChange(volume);
     });
 }
@@ -331,14 +317,10 @@ AudioSession::updateMute
     bool bMuted
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
-    {
-        LOCK_GUARD(m_mutex);
-        if (m_bMuted == bMuted) return;
-        m_bMuted = bMuted;
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [bMuted](Observer &obs) {
+    LOCK_GUARD(m_mutex);
+    if (m_bMuted == bMuted) return;
+    m_bMuted = bMuted;
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [bMuted](Observer &obs) {
         obs.onMuteChange(bMuted);
     });
 }
@@ -349,14 +331,10 @@ AudioSession::updatePeakSample
     float peak
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
-    {
-        LOCK_GUARD(m_mutex);
-        if (m_peak == peak) return;
-        m_peak = peak;
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [peak](Observer &obs) {
+    LOCK_GUARD(m_mutex);
+    if (m_peak == peak) return;
+    m_peak = peak;
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [peak](Observer &obs) {
         obs.onPeakSample(peak);
     });
 }
@@ -381,61 +359,64 @@ AudioDevice::addObserver
         return;
     }
 
-    std::string name;
-    std::string iconPath;
-    State state = State::Unknown;
-    bool bIsDefaultDevice = false;
-    float volume = 0.0f;
-    bool bMuted = false;
-    float peak = 0.0f;
-    std::vector<std::pair<std::string, std::weak_ptr<AudioSession>>> sessions;
+    LOCK_GUARD(m_mutex);
+    std::weak_ptr<AudioDevice::Observer> ptr = pObserver;
 
+    auto is_equal =
+        [&](const std::weak_ptr<AudioDevice::Observer>& wptr)
+        {
+            return wptr.lock() == pObserver;
+        };
+
+    if (std::find_if(m_observers.begin(), m_observers.end(), is_equal) == m_observers.end())
     {
-        LOCK_GUARD(m_mutex);
-        std::weak_ptr<AudioDevice::Observer> ptr = pObserver;
-
-        auto is_equal =
-            [&](const std::weak_ptr<AudioDevice::Observer>& wptr)
-            {
-                return wptr.lock() == pObserver;
-            };
-
-        if (std::find_if(m_observers.begin(), m_observers.end(), is_equal) == m_observers.end())
-        {
-            m_observers.push_back(ptr);
-        }
-
-        if (bNotifyNow)
-        {
-            name = m_name;
-            iconPath = m_iconPath;
-            state = m_state;
-            bIsDefaultDevice = m_bIsDefaultDevice;
-            volume = m_volume;
-            bMuted = m_bMuted;
-            peak = m_peak;
-            sessions.reserve(m_audioSessions.size());
-            for (const auto &entry : m_audioSessions)
-            {
-                sessions.emplace_back(entry.first, entry.second);
-            }
-        }
+        m_observers.push_back(ptr);
     }
 
-    if (bNotifyNow)
+    if (bNotifyNow && m_dispatcher)
     {
-        pObserver->onNameChange(name);
-        pObserver->onIconPathChange(iconPath);
-        pObserver->onStateChange(state);
-        pObserver->onDefaultChange(bIsDefaultDevice);
-        pObserver->onVolumeChange(volume);
-        pObserver->onMuteChange(bMuted);
-        pObserver->onPeakSample(peak);
-
-        for (const auto &entry : sessions)
+        std::string name = m_name;
+        std::string iconPath = m_iconPath;
+        State state = m_state;
+        bool bIsDefaultDevice = m_bIsDefaultDevice;
+        float volume = m_volume;
+        bool bMuted = m_bMuted;
+        float peak = m_peak;
+        std::vector<std::pair<std::string, std::weak_ptr<AudioSession>>> sessions;
+        sessions.reserve(m_audioSessions.size());
+        for (const auto &entry : m_audioSessions)
         {
-            pObserver->onAudioSessionAdded(entry.first, entry.second);
+            sessions.emplace_back(entry.first, entry.second);
         }
+
+        m_dispatcher->enqueue(
+            [weakObs = std::move(ptr),
+             name = std::move(name),
+             iconPath = std::move(iconPath),
+             state,
+             bIsDefaultDevice,
+             volume,
+             bMuted,
+             peak,
+             sessions = std::move(sessions)]()
+            {
+                if (auto obs = weakObs.lock())
+                {
+                    obs->onNameChange(name);
+                    obs->onIconPathChange(iconPath);
+                    obs->onStateChange(state);
+                    obs->onDefaultChange(bIsDefaultDevice);
+                    obs->onVolumeChange(volume);
+                    obs->onMuteChange(bMuted);
+                    obs->onPeakSample(peak);
+
+                    for (const auto &entry : sessions)
+                    {
+                        obs->onAudioSessionAdded(entry.first, entry.second);
+                    }
+                }
+            }
+        );
     }
 }
 
@@ -465,14 +446,10 @@ AudioDevice::updateName
     std::string name
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
-    {
-        LOCK_GUARD(m_mutex);
-        if (m_name == name) return;
-        m_name = name;
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [val = std::move(name)](Observer &obs) {
+    LOCK_GUARD(m_mutex);
+    if (m_name == name) return;
+    m_name = name;
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [val = std::move(name)](Observer &obs) {
         obs.onNameChange(val);
     });
 }
@@ -483,14 +460,10 @@ AudioDevice::updateIconPath
     std::string iconPath
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
-    {
-        LOCK_GUARD(m_mutex);
-        if (m_iconPath == iconPath) return;
-        m_iconPath = iconPath;
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [val = std::move(iconPath)](Observer &obs) {
+    LOCK_GUARD(m_mutex);
+    if (m_iconPath == iconPath) return;
+    m_iconPath = iconPath;
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [val = std::move(iconPath)](Observer &obs) {
         obs.onIconPathChange(val);
     });
 }
@@ -501,14 +474,10 @@ AudioDevice::updateState
     State state
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
-    {
-        LOCK_GUARD(m_mutex);
-        if (m_state == state) return;
-        m_state = state;
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [state](Observer &obs) {
+    LOCK_GUARD(m_mutex);
+    if (m_state == state) return;
+    m_state = state;
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [state](Observer &obs) {
         obs.onStateChange(state);
     });
 }
@@ -519,14 +488,10 @@ AudioDevice::updateDefault
     bool bIsDefaultDevice
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
-    {
-        LOCK_GUARD(m_mutex);
-        if (m_bIsDefaultDevice == bIsDefaultDevice) return;
-        m_bIsDefaultDevice = bIsDefaultDevice;
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [bIsDefaultDevice](Observer &obs) {
+    LOCK_GUARD(m_mutex);
+    if (m_bIsDefaultDevice == bIsDefaultDevice) return;
+    m_bIsDefaultDevice = bIsDefaultDevice;
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [bIsDefaultDevice](Observer &obs) {
         obs.onDefaultChange(bIsDefaultDevice);
     });
 }
@@ -537,14 +502,10 @@ AudioDevice::updateVolume
     float volume
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
-    {
-        LOCK_GUARD(m_mutex);
-        if (m_volume == volume) return;
-        m_volume = volume;
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [volume](Observer &obs) {
+    LOCK_GUARD(m_mutex);
+    if (m_volume == volume) return;
+    m_volume = volume;
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [volume](Observer &obs) {
         obs.onVolumeChange(volume);
     });
 }
@@ -555,14 +516,10 @@ AudioDevice::updateMute
     bool bMuted
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
-    {
-        LOCK_GUARD(m_mutex);
-        if (m_bMuted == bMuted) return;
-        m_bMuted = bMuted;
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [bMuted](Observer &obs) {
+    LOCK_GUARD(m_mutex);
+    if (m_bMuted == bMuted) return;
+    m_bMuted = bMuted;
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [bMuted](Observer &obs) {
         obs.onMuteChange(bMuted);
     });
 }
@@ -573,14 +530,10 @@ AudioDevice::updatePeakSample
     float peak
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
-    {
-        LOCK_GUARD(m_mutex);
-        if (m_peak == peak) return;
-        m_peak = peak;
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [peak](Observer &obs) {
+    LOCK_GUARD(m_mutex);
+    if (m_peak == peak) return;
+    m_peak = peak;
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [peak](Observer &obs) {
         obs.onPeakSample(peak);
     });
 }
@@ -592,14 +545,10 @@ AudioDevice::addSession
     std::shared_ptr<AudioSession> pAudioSession
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
+    LOCK_GUARD(m_mutex);
     std::weak_ptr<AudioSession> weakSession = pAudioSession;
-    {
-        LOCK_GUARD(m_mutex);
-        m_audioSessions[audioSessionId] = std::move(pAudioSession);
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [id = audioSessionId, session = std::move(weakSession)](Observer &obs) {
+    m_audioSessions[audioSessionId] = std::move(pAudioSession);
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [id = audioSessionId, session = std::move(weakSession)](Observer &obs) {
         obs.onAudioSessionAdded(id, session);
     });
 }
@@ -610,13 +559,9 @@ AudioDevice::removeSession
     const std::string &audioSessionId
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
-    {
-        LOCK_GUARD(m_mutex);
-        m_audioSessions.erase(audioSessionId);
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [id = audioSessionId](Observer &obs) {
+    LOCK_GUARD(m_mutex);
+    m_audioSessions.erase(audioSessionId);
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [id = audioSessionId](Observer &obs) {
         obs.onAudioSessionRemoved(id);
     });
 }
@@ -641,39 +586,41 @@ VolumeMixer::addObserver
         return;
     }
 
-    std::vector<std::pair<std::string, std::weak_ptr<AudioDevice>>> devices;
+    LOCK_GUARD(m_mutex);
+    std::weak_ptr<VolumeMixer::Observer> ptr = pObserver;
 
+    auto is_equal =
+        [&](const std::weak_ptr<VolumeMixer::Observer>& wptr)
+        {
+            return wptr.lock() == pObserver;
+        };
+
+    if (std::find_if(m_observers.begin(), m_observers.end(), is_equal) == m_observers.end())
     {
-        LOCK_GUARD(m_mutex);
-        std::weak_ptr<VolumeMixer::Observer> ptr = pObserver;
-
-        auto is_equal =
-            [&](const std::weak_ptr<VolumeMixer::Observer>& wptr)
-            {
-                return wptr.lock() == pObserver;
-            };
-
-        if (std::find_if(m_observers.begin(), m_observers.end(), is_equal) == m_observers.end())
-        {
-            m_observers.push_back(ptr);
-        }
-
-        if (bNotifyNow)
-        {
-            devices.reserve(m_audioDevices.size());
-            for (const auto &entry : m_audioDevices)
-            {
-                devices.emplace_back(entry.first, entry.second);
-            }
-        }
+        m_observers.push_back(ptr);
     }
 
-    if (bNotifyNow)
+    if (bNotifyNow && m_dispatcher)
     {
-        for (const auto &entry : devices)
+        std::vector<std::pair<std::string, std::weak_ptr<AudioDevice>>> devices;
+        devices.reserve(m_audioDevices.size());
+        for (const auto &entry : m_audioDevices)
         {
-            pObserver->onAudioDeviceAdded(entry.first, entry.second);
+            devices.emplace_back(entry.first, entry.second);
         }
+
+        m_dispatcher->enqueue(
+            [weakObs = std::move(ptr), devices = std::move(devices)]()
+            {
+                if (auto obs = weakObs.lock())
+                {
+                    for (const auto &entry : devices)
+                    {
+                        obs->onAudioDeviceAdded(entry.first, entry.second);
+                    }
+                }
+            }
+        );
     }
 }
 
@@ -704,14 +651,10 @@ VolumeMixer::addDevice
     std::shared_ptr<AudioDevice> pAudioDevice
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
+    LOCK_GUARD(m_mutex);
     std::weak_ptr<AudioDevice> weakDevice = pAudioDevice;
-    {
-        LOCK_GUARD(m_mutex);
-        m_audioDevices[audioDeviceId] = std::move(pAudioDevice);
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [id = audioDeviceId, device = std::move(weakDevice)](Observer &obs) {
+    m_audioDevices[audioDeviceId] = std::move(pAudioDevice);
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [id = audioDeviceId, device = std::move(weakDevice)](Observer &obs) {
         obs.onAudioDeviceAdded(id, device);
     });
 }
@@ -722,13 +665,9 @@ VolumeMixer::removeDevice
     const std::string &audioDeviceId
 )
 {
-    std::vector<std::weak_ptr<Observer>> observers;
-    {
-        LOCK_GUARD(m_mutex);
-        m_audioDevices.erase(audioDeviceId);
-        observers = snapshotAndPrune(m_observers);
-    }
-    dispatchToObservers(m_dispatcher, std::move(observers), [id = audioDeviceId](Observer &obs) {
+    LOCK_GUARD(m_mutex);
+    m_audioDevices.erase(audioDeviceId);
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [id = audioDeviceId](Observer &obs) {
         obs.onAudioDeviceRemoved(id);
     });
 }

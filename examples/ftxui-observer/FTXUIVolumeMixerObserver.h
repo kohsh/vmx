@@ -58,7 +58,8 @@ public: /* Methods */
         const std::string &deviceId,
         std::weak_ptr<vmx::AudioDevice> pAudioDevice,
         std::function<void(void)> updateScreenFunc,
-        std::function<void(std::function<void(void)>)> runOnUiThreadFunc
+        std::function<void(std::function<void(void)>)> runOnUiThreadFunc,
+        std::function<void(void)> onBecameDefaultFunc
     );
     ftxui::Component getRenderer() { return m_renderer; };
     ftxui::Component getMenuEntry() { return m_menuEntry; };
@@ -80,6 +81,7 @@ private:
     std::recursive_mutex m_mutex;
     std::function<void(void)> m_updateScreenFunc;
     std::function<void(std::function<void(void)>)> m_runOnUiThreadFunc;
+    std::function<void(void)> m_onBecameDefaultFunc;
     ftxui::Component m_allComponents;
     ftxui::Component m_renderer;
     ftxui::Component m_volumeSlider;
@@ -121,6 +123,7 @@ private:
     std::atomic<bool> m_bCanUpdateScreen = false;
     ftxui::ScreenInteractive &m_screen;
     int m_menuSelection = 0;
+    bool m_bSelectedInitialDefault = false;
     ftxui::Component m_menu;
     ftxui::Component m_component;
     ftxui::Component m_tabs;
