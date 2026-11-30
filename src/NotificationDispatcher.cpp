@@ -1,0 +1,92 @@
+/* ==== Application Includes =============================================== */
+#include "NotificationDispatcher.h"
+
+/* ==== Standard Library Includes ========================================== */
+#include <utility>
+
+namespace vmx
+{
+
+std::shared_ptr<NotificationDispatcher>
+NotificationDispatcher::acquire()
+{
+    static std::mutex s_mutex;
+    static std::weak_ptr<NotificationDispatcher> s_instance;
+
+    std::lock_guard<std::mutex> lock(s_mutex);
+    auto dispatcher = s_instance.lock();
+    if (!dispatcher)
+    {
+        dispatcher = std::shared_ptr<NotificationDispatcher>(new NotificationDispatcher());
+        s_instance = dispatcher;
+    }
+    return dispatcher;
+}
+
+NotificationDispatcher::NotificationDispatcher()
+  : m_thread(&NotificationDispatcher::run, this)
+{
+}
+
+NotificationDispatcher::~NotificationDispatcher()
+{
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_bStopping = true;
+    }
+    m_cv.notify_one();
+
+    if (m_thread.joinable())
+    {
+        if (std::this_thread::get_id() != m_thread.get_id())
+        {
+            m_thread.join();
+        }
+        else
+        {
+            m_thread.detach();
+        }
+    }
+}
+
+void
+NotificationDispatcher::enqueue(std::function<void()> task)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_bStopping)
+        {
+            return;
+        }
+        m_queue.push(std::move(task));
+    }
+    m_cv.notify_one();
+}
+
+void
+NotificationDispatcher::run()
+{
+    while (true)
+    {
+        std::function<void()> task;
+        {
+            std::unique_lock<std::mutex> lock(m_mutex);
+            m_cv.wait(lock, [this] { return m_bStopping || !m_queue.empty(); });
+            if (m_bStopping)
+            {
+                return;
+            }
+            task = std::move(m_queue.front());
+            m_queue.pop();
+        }
+        try
+        {
+            task();
+        }
+        catch (...)
+        {
+        }
+    }
+}
+
+} // namespace vmx

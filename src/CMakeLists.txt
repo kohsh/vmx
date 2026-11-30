@@ -5,19 +5,36 @@ if (APPLE)
 endif()
 
 add_library(vmx_core
+    AudioDevice.cpp
+    AudioSession.cpp
+    NotificationDispatcher.cpp
+    NotificationDispatcher.h
+    ObserverUtils.h
     VolumeMixer.cpp
     AudioDsp.h
     PeriodicWorkThread.h
+    ${include_dir}/vmx/AudioDevice.h
+    ${include_dir}/vmx/AudioSession.h
     ${include_dir}/vmx/VolumeMixer.h
     $<$<PLATFORM_ID:Windows>:
+       WindowsAudioDevice.cpp
+       WindowsAudioDevice.h
+       WindowsAudioSession.cpp
+       WindowsAudioSession.h
+       WindowsUtils.h
        WindowsVolumeMixer.cpp
        WindowsVolumeMixer.h
     >
     $<$<PLATFORM_ID:Darwin>:
-       MacOSVolumeMixer.cpp
-       MacOSVolumeMixer.h
+       MacOSAudioDevice.cpp
+       MacOSAudioDevice.h
+       MacOSAudioSession.cpp
+       MacOSAudioSession.h
+       MacOSCoreAudioUtils.h
        MacOSProcessTap.mm
        MacOSProcessTap.h
+       MacOSVolumeMixer.cpp
+       MacOSVolumeMixer.h
     >
 )
 

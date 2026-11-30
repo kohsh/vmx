@@ -36,6 +36,11 @@ FetchContent_MakeAvailable(fmt)
 
 add_executable(vmx_example_ftxui_observer
 	main.cpp
+	FTXUIHelpers.h
+	FTXUIAudioSessionObserver.cpp
+	FTXUIAudioSessionObserver.h
+	FTXUIAudioDeviceObserver.cpp
+	FTXUIAudioDeviceObserver.h
 	FTXUIVolumeMixerObserver.cpp
 	FTXUIVolumeMixerObserver.h
 )
