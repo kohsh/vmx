@@ -3,6 +3,7 @@
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
+#include <cmath>
 #include <condition_variable>
 #include <functional>
 #include <queue>
@@ -112,6 +113,17 @@ private:
 
 namespace
 {
+
+constexpr float kFloatComparisonEpsilon = 1e-4f;
+
+bool floatNearlyEqual(float a, float b, float epsilon = kFloatComparisonEpsilon)
+{
+    if ((a == 0.0f) != (b == 0.0f) || (a == 1.0f) != (b == 1.0f))
+    {
+        return false;
+    }
+    return std::fabs(a - b) <= epsilon;
+}
 
 template <typename ObserverT>
 std::vector<std::weak_ptr<ObserverT>>
@@ -307,7 +319,7 @@ AudioSession::updateVolume
 )
 {
     LOCK_GUARD(m_mutex);
-    if (m_volume == volume) return;
+    if (floatNearlyEqual(m_volume, volume)) return;
     m_volume = volume;
     dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [volume](Observer &obs) {
         obs.onVolumeChange(volume);
@@ -438,7 +450,7 @@ AudioSession::updatePeakSample
 )
 {
     LOCK_GUARD(m_mutex);
-    if (m_peak == peak) return;
+    if (floatNearlyEqual(m_peak, peak)) return;
     m_peak = peak;
     dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [peak](Observer &obs) {
         obs.onPeakSample(peak);
@@ -670,7 +682,7 @@ AudioDevice::updateVolume
 )
 {
     LOCK_GUARD(m_mutex);
-    if (m_volume == volume) return;
+    if (floatNearlyEqual(m_volume, volume)) return;
     m_volume = volume;
     dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [volume](Observer &obs) {
         obs.onVolumeChange(volume);
@@ -698,7 +710,7 @@ AudioDevice::updatePeakSample
 )
 {
     LOCK_GUARD(m_mutex);
-    if (m_peak == peak) return;
+    if (floatNearlyEqual(m_peak, peak)) return;
     m_peak = peak;
     dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [peak](Observer &obs) {
         obs.onPeakSample(peak);
