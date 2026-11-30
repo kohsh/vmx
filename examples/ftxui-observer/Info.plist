@@ -5,9 +5,9 @@
     <key>CFBundleIdentifier</key>
     <string>com.vmx.example.ftxui-observer</string>
     <key>CFBundleName</key>
-    <string>vmx_example_ftxui_windows_observer</string>
+    <string>vmx_example_ftxui_observer</string>
     <key>CFBundleExecutable</key>
-    <string>vmx_example_ftxui_windows_observer</string>
+    <string>vmx_example_ftxui_observer</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key>

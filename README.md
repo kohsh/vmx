@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./examples/ftxui-windows-observer/capture.gif" alt="Demo image"></img>
+  <img src="./examples/ftxui-observer/capture.gif" alt="Demo image"></img>
 </p>
 
 ## vmx

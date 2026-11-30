@@ -1,1 +1,1 @@
-add_subdirectory(ftxui-windows-observer)
+add_subdirectory(ftxui-observer)
