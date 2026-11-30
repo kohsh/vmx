@@ -179,6 +179,88 @@ dispatchToObservers(
     );
 }
 
+template <typename ObserverT>
+void
+addUniqueObserver(
+    std::vector<std::weak_ptr<ObserverT>> &observers,
+    const std::shared_ptr<ObserverT> &pObserver
+)
+{
+    auto isEqual = [&pObserver](const std::weak_ptr<ObserverT> &wptr)
+    {
+        return wptr.lock() == pObserver;
+    };
+    if (std::find_if(observers.begin(), observers.end(), isEqual) == observers.end())
+    {
+        observers.emplace_back(pObserver);
+    }
+}
+
+template <typename ObserverT>
+void
+eraseObserver(
+    std::vector<std::weak_ptr<ObserverT>> &observers,
+    const std::shared_ptr<ObserverT> &pObserver
+)
+{
+    observers.erase(
+        std::remove_if(
+            observers.begin(),
+            observers.end(),
+            [&pObserver](const std::weak_ptr<ObserverT> &wptr)
+            {
+                return wptr.expired() || wptr.lock() == pObserver;
+            }
+        ),
+        observers.end()
+    );
+}
+
+template <typename MutexT, typename ValueT, typename EqualFn, typename ObserverT>
+void
+updateFieldAndNotify(
+    MutexT &mutex,
+    ValueT &field,
+    ValueT newValue,
+    EqualFn equalFn,
+    const std::shared_ptr<NotificationDispatcher> &dispatcher,
+    std::vector<std::weak_ptr<ObserverT>> &observers,
+    void (ObserverT::*callback)(ValueT)
+)
+{
+    std::lock_guard<MutexT> lock(mutex);
+    if (equalFn(field, newValue))
+    {
+        return;
+    }
+    field = newValue;
+    dispatchToObservers(dispatcher, snapshotAndPrune(observers), [val = std::move(newValue), callback](ObserverT &obs) {
+        (obs.*callback)(val);
+    });
+}
+
+template <typename MutexT, typename ValueT, typename ObserverT>
+void
+updateFieldAndNotify(
+    MutexT &mutex,
+    ValueT &field,
+    ValueT newValue,
+    const std::shared_ptr<NotificationDispatcher> &dispatcher,
+    std::vector<std::weak_ptr<ObserverT>> &observers,
+    void (ObserverT::*callback)(ValueT)
+)
+{
+    updateFieldAndNotify(
+        mutex,
+        field,
+        std::move(newValue),
+        std::equal_to<ValueT>{},
+        dispatcher,
+        observers,
+        callback
+    );
+}
+
 } // namespace
 
 /* ==== AudioSession Methods =============================================== */
@@ -202,21 +284,11 @@ AudioSession::addObserver
     }
 
     LOCK_GUARD(m_mutex);
-    std::weak_ptr<AudioSession::Observer> ptr = pObserver;
-
-    auto is_equal =
-        [&](const std::weak_ptr<Observer>& wptr)
-        {
-            return wptr.lock() == pObserver;
-        };
-
-    if (std::find_if(m_observers.begin(), m_observers.end(), is_equal) == m_observers.end())
-    {
-        m_observers.push_back(ptr);
-    }
+    addUniqueObserver(m_observers, pObserver);
 
     if (bNotifyNow && m_dispatcher)
     {
+        std::weak_ptr<AudioSession::Observer> weakObs = pObserver;
         std::string name = m_name;
         std::string iconPath = m_iconPath;
         State state = m_state;
@@ -226,7 +298,7 @@ AudioSession::addObserver
         ControlCapability capability = m_controlCapability;
 
         m_dispatcher->enqueue(
-            [weakObs = std::move(ptr),
+            [weakObs = std::move(weakObs),
              name = std::move(name),
              iconPath = std::move(iconPath),
              state,
@@ -257,87 +329,45 @@ AudioSession::removeObserver
 )
 {
     LOCK_GUARD(m_mutex);
-    m_observers.erase(
-        std::remove_if(
-            m_observers.begin(),
-            m_observers.end(),
-            [&](const std::weak_ptr<AudioSession::Observer>& wptr)
-            {
-                return wptr.expired() || wptr.lock() == pObserver;
-            }
-        ),
-        m_observers.end()
+    eraseObserver(m_observers, pObserver);
+}
+
+void
+AudioSession::updateName(std::string name)
+{
+    updateFieldAndNotify(m_mutex, m_name, std::move(name), m_dispatcher, m_observers, &Observer::onNameChange);
+}
+
+void
+AudioSession::updateIconPath(std::string iconPath)
+{
+    updateFieldAndNotify(m_mutex, m_iconPath, std::move(iconPath), m_dispatcher, m_observers, &Observer::onIconPathChange);
+}
+
+void
+AudioSession::updateState(AudioSession::State state)
+{
+    updateFieldAndNotify(m_mutex, m_state, state, m_dispatcher, m_observers, &Observer::onStateChange);
+}
+
+void
+AudioSession::updateVolume(float volume)
+{
+    updateFieldAndNotify(
+        m_mutex,
+        m_volume,
+        volume,
+        [](float a, float b) { return floatNearlyEqual(a, b); },
+        m_dispatcher,
+        m_observers,
+        &Observer::onVolumeChange
     );
 }
 
 void
-AudioSession::updateName
-(
-    std::string name
-)
+AudioSession::updateMute(bool bMuted)
 {
-    LOCK_GUARD(m_mutex);
-    if (m_name == name) return;
-    m_name = name;
-    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [val = std::move(name)](Observer &obs) {
-        obs.onNameChange(val);
-    });
-}
-
-void
-AudioSession::updateIconPath
-(
-    std::string iconPath
-)
-{
-    LOCK_GUARD(m_mutex);
-    if (m_iconPath == iconPath) return;
-    m_iconPath = iconPath;
-    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [val = std::move(iconPath)](Observer &obs) {
-        obs.onIconPathChange(val);
-    });
-}
-
-void
-AudioSession::updateState
-(
-    AudioSession::State state
-)
-{
-    LOCK_GUARD(m_mutex);
-    if (m_state == state) return;
-    m_state = state;
-    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [state](Observer &obs) {
-        obs.onStateChange(state);
-    });
-}
-
-void
-AudioSession::updateVolume
-(
-    float volume
-)
-{
-    LOCK_GUARD(m_mutex);
-    if (floatNearlyEqual(m_volume, volume)) return;
-    m_volume = volume;
-    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [volume](Observer &obs) {
-        obs.onVolumeChange(volume);
-    });
-}
-
-void
-AudioSession::updateMute
-(
-    bool bMuted
-)
-{
-    LOCK_GUARD(m_mutex);
-    if (m_bMuted == bMuted) return;
-    m_bMuted = bMuted;
-    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [bMuted](Observer &obs) {
-        obs.onMuteChange(bMuted);
-    });
+    updateFieldAndNotify(m_mutex, m_bMuted, bMuted, m_dispatcher, m_observers, &Observer::onMuteChange);
 }
 
 std::string
@@ -430,31 +460,30 @@ AudioSession::updateSystemSounds
 }
 
 void
-AudioSession::updateControlCapability
-(
-    ControlCapability capability
-)
+AudioSession::updateControlCapability(ControlCapability capability)
 {
-    LOCK_GUARD(m_mutex);
-    if (m_controlCapability == capability) return;
-    m_controlCapability = capability;
-    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [capability](Observer &obs) {
-        obs.onControlCapabilityChange(capability);
-    });
+    updateFieldAndNotify(
+        m_mutex,
+        m_controlCapability,
+        capability,
+        m_dispatcher,
+        m_observers,
+        &Observer::onControlCapabilityChange
+    );
 }
 
 void
-AudioSession::updatePeakSample
-(
-    float peak
-)
+AudioSession::updatePeakSample(float peak)
 {
-    LOCK_GUARD(m_mutex);
-    if (floatNearlyEqual(m_peak, peak)) return;
-    m_peak = peak;
-    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [peak](Observer &obs) {
-        obs.onPeakSample(peak);
-    });
+    updateFieldAndNotify(
+        m_mutex,
+        m_peak,
+        peak,
+        [](float a, float b) { return floatNearlyEqual(a, b); },
+        m_dispatcher,
+        m_observers,
+        &Observer::onPeakSample
+    );
 }
 
 /* ==== AudioDevice Methods ================================================ */
@@ -478,21 +507,11 @@ AudioDevice::addObserver
     }
 
     LOCK_GUARD(m_mutex);
-    std::weak_ptr<AudioDevice::Observer> ptr = pObserver;
-
-    auto is_equal =
-        [&](const std::weak_ptr<AudioDevice::Observer>& wptr)
-        {
-            return wptr.lock() == pObserver;
-        };
-
-    if (std::find_if(m_observers.begin(), m_observers.end(), is_equal) == m_observers.end())
-    {
-        m_observers.push_back(ptr);
-    }
+    addUniqueObserver(m_observers, pObserver);
 
     if (bNotifyNow && m_dispatcher)
     {
+        std::weak_ptr<AudioDevice::Observer> weakObs = pObserver;
         std::string name = m_name;
         std::string iconPath = m_iconPath;
         State state = m_state;
@@ -508,7 +527,7 @@ AudioDevice::addObserver
         }
 
         m_dispatcher->enqueue(
-            [weakObs = std::move(ptr),
+            [weakObs = std::move(weakObs),
              name = std::move(name),
              iconPath = std::move(iconPath),
              state,
@@ -545,17 +564,7 @@ AudioDevice::removeObserver
 )
 {
     LOCK_GUARD(m_mutex);
-    m_observers.erase(
-        std::remove_if(
-            m_observers.begin(),
-            m_observers.end(),
-            [&](const std::weak_ptr<AudioDevice::Observer>& wptr)
-            {
-                return wptr.expired() || wptr.lock() == pObserver;
-            }
-        ),
-        m_observers.end()
-    );
+    eraseObserver(m_observers, pObserver);
 }
 
 std::string
@@ -620,101 +629,61 @@ AudioDevice::getSessions() const
 }
 
 void
-AudioDevice::updateName
-(
-    std::string name
-)
+AudioDevice::updateName(std::string name)
 {
-    LOCK_GUARD(m_mutex);
-    if (m_name == name) return;
-    m_name = name;
-    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [val = std::move(name)](Observer &obs) {
-        obs.onNameChange(val);
-    });
+    updateFieldAndNotify(m_mutex, m_name, std::move(name), m_dispatcher, m_observers, &Observer::onNameChange);
 }
 
 void
-AudioDevice::updateIconPath
-(
-    std::string iconPath
-)
+AudioDevice::updateIconPath(std::string iconPath)
 {
-    LOCK_GUARD(m_mutex);
-    if (m_iconPath == iconPath) return;
-    m_iconPath = iconPath;
-    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [val = std::move(iconPath)](Observer &obs) {
-        obs.onIconPathChange(val);
-    });
+    updateFieldAndNotify(m_mutex, m_iconPath, std::move(iconPath), m_dispatcher, m_observers, &Observer::onIconPathChange);
 }
 
 void
-AudioDevice::updateState
-(
-    State state
-)
+AudioDevice::updateState(State state)
 {
-    LOCK_GUARD(m_mutex);
-    if (m_state == state) return;
-    m_state = state;
-    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [state](Observer &obs) {
-        obs.onStateChange(state);
-    });
+    updateFieldAndNotify(m_mutex, m_state, state, m_dispatcher, m_observers, &Observer::onStateChange);
 }
 
 void
-AudioDevice::updateDefault
-(
-    bool bIsDefaultDevice
-)
+AudioDevice::updateDefault(bool bIsDefaultDevice)
 {
-    LOCK_GUARD(m_mutex);
-    if (m_bIsDefaultDevice == bIsDefaultDevice) return;
-    m_bIsDefaultDevice = bIsDefaultDevice;
-    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [bIsDefaultDevice](Observer &obs) {
-        obs.onDefaultChange(bIsDefaultDevice);
-    });
+    updateFieldAndNotify(m_mutex, m_bIsDefaultDevice, bIsDefaultDevice, m_dispatcher, m_observers, &Observer::onDefaultChange);
 }
 
 void
-AudioDevice::updateVolume
-(
-    float volume
-)
+AudioDevice::updateVolume(float volume)
 {
-    LOCK_GUARD(m_mutex);
-    if (floatNearlyEqual(m_volume, volume)) return;
-    m_volume = volume;
-    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [volume](Observer &obs) {
-        obs.onVolumeChange(volume);
-    });
+    updateFieldAndNotify(
+        m_mutex,
+        m_volume,
+        volume,
+        [](float a, float b) { return floatNearlyEqual(a, b); },
+        m_dispatcher,
+        m_observers,
+        &Observer::onVolumeChange
+    );
 }
 
 void
-AudioDevice::updateMute
-(
-    bool bMuted
-)
+AudioDevice::updateMute(bool bMuted)
 {
-    LOCK_GUARD(m_mutex);
-    if (m_bMuted == bMuted) return;
-    m_bMuted = bMuted;
-    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [bMuted](Observer &obs) {
-        obs.onMuteChange(bMuted);
-    });
+    updateFieldAndNotify(m_mutex, m_bMuted, bMuted, m_dispatcher, m_observers, &Observer::onMuteChange);
 }
 
 void
-AudioDevice::updatePeakSample
-(
-    float peak
-)
+AudioDevice::updatePeakSample(float peak)
 {
-    LOCK_GUARD(m_mutex);
-    if (floatNearlyEqual(m_peak, peak)) return;
-    m_peak = peak;
-    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [peak](Observer &obs) {
-        obs.onPeakSample(peak);
-    });
+    updateFieldAndNotify(
+        m_mutex,
+        m_peak,
+        peak,
+        [](float a, float b) { return floatNearlyEqual(a, b); },
+        m_dispatcher,
+        m_observers,
+        &Observer::onPeakSample
+    );
 }
 
 void
@@ -766,21 +735,11 @@ VolumeMixer::addObserver
     }
 
     LOCK_GUARD(m_mutex);
-    std::weak_ptr<VolumeMixer::Observer> ptr = pObserver;
-
-    auto is_equal =
-        [&](const std::weak_ptr<VolumeMixer::Observer>& wptr)
-        {
-            return wptr.lock() == pObserver;
-        };
-
-    if (std::find_if(m_observers.begin(), m_observers.end(), is_equal) == m_observers.end())
-    {
-        m_observers.push_back(ptr);
-    }
+    addUniqueObserver(m_observers, pObserver);
 
     if (bNotifyNow && m_dispatcher)
     {
+        std::weak_ptr<VolumeMixer::Observer> weakObs = pObserver;
         std::vector<std::pair<std::string, std::weak_ptr<AudioDevice>>> devices;
         devices.reserve(m_audioDevices.size());
         for (const auto &entry : m_audioDevices)
@@ -789,7 +748,7 @@ VolumeMixer::addObserver
         }
 
         m_dispatcher->enqueue(
-            [weakObs = std::move(ptr), devices = std::move(devices)]()
+            [weakObs = std::move(weakObs), devices = std::move(devices)]()
             {
                 if (auto obs = weakObs.lock())
                 {
@@ -810,17 +769,7 @@ VolumeMixer::removeObserver
 )
 {
     LOCK_GUARD(m_mutex);
-    m_observers.erase(
-        std::remove_if(
-            m_observers.begin(),
-            m_observers.end(),
-            [&](const std::weak_ptr<VolumeMixer::Observer>& wptr)
-            {
-                return wptr.expired() || wptr.lock() == pObserver;
-            }
-        ),
-        m_observers.end()
-    );
+    eraseObserver(m_observers, pObserver);
 }
 
 std::map<std::string, std::weak_ptr<AudioDevice>>
