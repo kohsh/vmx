@@ -1,4 +1,5 @@
 /* ==== Application Includes =============================================== */
+#include "AudioDsp.h"
 #include "MacOSProcessTap.h"
 
 /* ==== Standard Library Includes ========================================== */
@@ -18,8 +19,6 @@ namespace vmx
 
 namespace
 {
-
-constexpr float kGainRampStep = 1.0f / 128.0f;
 
 bool isFloat32LinearPcm(const AudioStreamBasicDescription &asbd) noexcept
 {
@@ -104,28 +103,102 @@ void zeroOutputBuffers(AudioBufferList *outOutputData) noexcept
     }
 }
 
-float measureRawPeak(const AudioBufferList *inInputData, UInt32 inOffset) noexcept
+dsp::AudioBufferView makeInputView(const AudioBufferList *bufferList, UInt32 offset) noexcept
 {
-    float peak = 0.0f;
-    for (UInt32 b = inOffset; b < inInputData->mNumberBuffers; ++b)
+    dsp::AudioBufferView view{};
+    if (bufferList == nullptr || offset >= bufferList->mNumberBuffers)
     {
-        const AudioBuffer &inBuf = inInputData->mBuffers[b];
-        if (inBuf.mData == nullptr || inBuf.mDataByteSize < sizeof(float))
+        return view;
+    }
+
+    const UInt32 bufCount = bufferList->mNumberBuffers - offset;
+    if (bufCount == 1)
+    {
+        const AudioBuffer &buf = bufferList->mBuffers[offset];
+        if (buf.mData == nullptr || buf.mNumberChannels == 0)
         {
-            continue;
+            return view;
         }
-        const auto *src = static_cast<const float*>(inBuf.mData);
-        const UInt32 sampleCount = inBuf.mDataByteSize / sizeof(float);
-        for (UInt32 i = 0; i < sampleCount; ++i)
+        const size_t ch = std::min<size_t>(buf.mNumberChannels, dsp::AudioBufferView::kMaxChannels);
+        const auto *base = static_cast<const float*>(buf.mData);
+        view.channelCount = ch;
+        view.stride = buf.mNumberChannels;
+        view.frameCount = buf.mDataByteSize / (sizeof(float) * buf.mNumberChannels);
+        for (size_t c = 0; c < ch; ++c)
         {
-            const float absSample = std::fabs(src[i]);
-            if (absSample > peak)
-            {
-                peak = absSample;
-            }
+            view.readPtrs[c] = base + c;
         }
     }
-    return peak;
+    else
+    {
+        const size_t ch = std::min<size_t>(bufCount, dsp::AudioBufferView::kMaxChannels);
+        view.channelCount = ch;
+        view.stride = 1;
+        size_t minFrames = 0;
+        bool hasAny = false;
+        for (size_t c = 0; c < ch; ++c)
+        {
+            const AudioBuffer &buf = bufferList->mBuffers[offset + static_cast<UInt32>(c)];
+            if (buf.mData != nullptr)
+            {
+                view.readPtrs[c] = static_cast<const float*>(buf.mData);
+                const size_t bufFrames = buf.mDataByteSize / sizeof(float);
+                minFrames = hasAny ? std::min(minFrames, bufFrames) : bufFrames;
+                hasAny = true;
+            }
+        }
+        view.frameCount = minFrames;
+    }
+    return view;
+}
+
+dsp::AudioBufferView makeOutputView(AudioBufferList *bufferList) noexcept
+{
+    dsp::AudioBufferView view{};
+    if (bufferList == nullptr || bufferList->mNumberBuffers == 0)
+    {
+        return view;
+    }
+
+    const UInt32 bufCount = bufferList->mNumberBuffers;
+    if (bufCount == 1)
+    {
+        AudioBuffer &buf = bufferList->mBuffers[0];
+        if (buf.mData == nullptr || buf.mNumberChannels == 0)
+        {
+            return view;
+        }
+        const size_t ch = std::min<size_t>(buf.mNumberChannels, dsp::AudioBufferView::kMaxChannels);
+        auto *base = static_cast<float*>(buf.mData);
+        view.channelCount = ch;
+        view.stride = buf.mNumberChannels;
+        view.frameCount = buf.mDataByteSize / (sizeof(float) * buf.mNumberChannels);
+        for (size_t c = 0; c < ch; ++c)
+        {
+            view.writePtrs[c] = base + c;
+        }
+    }
+    else
+    {
+        const size_t ch = std::min<size_t>(bufCount, dsp::AudioBufferView::kMaxChannels);
+        view.channelCount = ch;
+        view.stride = 1;
+        size_t minFrames = 0;
+        bool hasAny = false;
+        for (size_t c = 0; c < ch; ++c)
+        {
+            AudioBuffer &buf = bufferList->mBuffers[static_cast<UInt32>(c)];
+            if (buf.mData != nullptr)
+            {
+                view.writePtrs[c] = static_cast<float*>(buf.mData);
+                const size_t bufFrames = buf.mDataByteSize / sizeof(float);
+                minFrames = hasAny ? std::min(minFrames, bufFrames) : bufFrames;
+                hasAny = true;
+            }
+        }
+        view.frameCount = minFrames;
+    }
+    return view;
 }
 
 bool isDeviceAlive(AudioDeviceID deviceId)
@@ -636,13 +709,14 @@ MacOSProcessTap::processAudio(
     const UInt32 inOffset = (m_tapInputBufferOffset < inInputData->mNumberBuffers)
         ? m_tapInputBufferOffset
         : 0;
+    const dsp::AudioBufferView inView = makeInputView(inInputData, inOffset);
 
     // In passive CATapUnmuted mode, only measure peak levels and verify that
     // non-zero audio is arriving (confirming TCC authorization); leave
     // outOutputData silent so the tapped app is neither silenced nor doubled.
     if (!m_bPassthroughActive.load(std::memory_order_relaxed))
     {
-        const float rawPeak = measureRawPeak(inInputData, inOffset);
+        const float rawPeak = dsp::measurePeak(inView);
         if (rawPeak > 0.0f)
         {
             m_bAudioObserved.store(true, std::memory_order_relaxed);
@@ -651,200 +725,17 @@ MacOSProcessTap::processAudio(
         return noErr;
     }
 
-    if (outOutputData == nullptr || outOutputData->mNumberBuffers == 0)
+    const dsp::AudioBufferView outView = makeOutputView(outOutputData);
+    if (outView.channelCount == 0 || outView.frameCount == 0)
     {
         return noErr;
     }
 
-    const UInt32 inBufCount = inInputData->mNumberBuffers - inOffset;
-    const UInt32 outBufCount = outOutputData->mNumberBuffers;
-
     const float targetGain = m_bMuted.load(std::memory_order_relaxed)
         ? 0.0f
         : m_targetVolume.load(std::memory_order_relaxed);
-    float gain = m_currentGain;
-    float blockPeak = 0.0f;
+    const float blockPeak = dsp::applyRampedGain(inView, outView, m_currentGain, targetGain);
 
-    const bool inInterleaved = (inBufCount == 1);
-    const bool outInterleaved = (outBufCount == 1);
-
-    if (inInterleaved && outInterleaved)
-    {
-        const AudioBuffer &inBuf = inInputData->mBuffers[inOffset];
-        AudioBuffer &outBuf = outOutputData->mBuffers[0];
-        if (inBuf.mData != nullptr && outBuf.mData != nullptr &&
-            inBuf.mNumberChannels > 0 && outBuf.mNumberChannels > 0)
-        {
-            const UInt32 inCh = inBuf.mNumberChannels;
-            const UInt32 outCh = outBuf.mNumberChannels;
-            const UInt32 inFrames = inBuf.mDataByteSize / (sizeof(float) * inCh);
-            const UInt32 outFrames = outBuf.mDataByteSize / (sizeof(float) * outCh);
-            const UInt32 frames = std::min(inFrames, outFrames);
-
-            const auto *src = static_cast<const float*>(inBuf.mData);
-            auto *dst = static_cast<float*>(outBuf.mData);
-
-            for (UInt32 f = 0; f < frames; ++f)
-            {
-                const float diff = targetGain - gain;
-                if (std::fabs(diff) <= kGainRampStep)
-                {
-                    gain = targetGain;
-                }
-                else
-                {
-                    gain += (diff > 0.0f) ? kGainRampStep : -kGainRampStep;
-                }
-
-                const UInt32 copyCh = std::min(inCh, outCh);
-                for (UInt32 c = 0; c < copyCh; ++c)
-                {
-                    const float sample = src[f * inCh + c] * gain;
-                    dst[f * outCh + c] = sample;
-                    const float absSample = std::fabs(sample);
-                    if (absSample > blockPeak)
-                    {
-                        blockPeak = absSample;
-                    }
-                }
-                if (inCh == 1 && outCh >= 2)
-                {
-                    dst[f * outCh + 1] = dst[f * outCh];
-                }
-            }
-        }
-    }
-    else if (!inInterleaved && !outInterleaved)
-    {
-        const UInt32 copyCh = std::min(inBufCount, outBufCount);
-        UInt32 frames = 0;
-        if (copyCh > 0 && inInputData->mBuffers[inOffset].mData != nullptr && outOutputData->mBuffers[0].mData != nullptr)
-        {
-            const UInt32 inFrames = inInputData->mBuffers[inOffset].mDataByteSize / sizeof(float);
-            const UInt32 outFrames = outOutputData->mBuffers[0].mDataByteSize / sizeof(float);
-            frames = std::min(inFrames, outFrames);
-        }
-
-        for (UInt32 f = 0; f < frames; ++f)
-        {
-            const float diff = targetGain - gain;
-            if (std::fabs(diff) <= kGainRampStep)
-            {
-                gain = targetGain;
-            }
-            else
-            {
-                gain += (diff > 0.0f) ? kGainRampStep : -kGainRampStep;
-            }
-
-            for (UInt32 c = 0; c < copyCh; ++c)
-            {
-                const AudioBuffer &inBuf = inInputData->mBuffers[inOffset + c];
-                AudioBuffer &outBuf = outOutputData->mBuffers[c];
-                if (inBuf.mData != nullptr && outBuf.mData != nullptr)
-                {
-                    const auto *src = static_cast<const float*>(inBuf.mData);
-                    auto *dst = static_cast<float*>(outBuf.mData);
-                    const float sample = src[f] * gain;
-                    dst[f] = sample;
-                    const float absSample = std::fabs(sample);
-                    if (absSample > blockPeak)
-                    {
-                        blockPeak = absSample;
-                    }
-                }
-            }
-        }
-    }
-    else if (inInterleaved && !outInterleaved)
-    {
-        const AudioBuffer &inBuf = inInputData->mBuffers[inOffset];
-        if (inBuf.mData != nullptr && inBuf.mNumberChannels > 0 && outOutputData->mBuffers[0].mData != nullptr)
-        {
-            const UInt32 inCh = inBuf.mNumberChannels;
-            const UInt32 inFrames = inBuf.mDataByteSize / (sizeof(float) * inCh);
-            const UInt32 outFrames = outOutputData->mBuffers[0].mDataByteSize / sizeof(float);
-            const UInt32 frames = std::min(inFrames, outFrames);
-            const UInt32 copyCh = std::min(inCh, outBufCount);
-            const auto *src = static_cast<const float*>(inBuf.mData);
-
-            for (UInt32 f = 0; f < frames; ++f)
-            {
-                const float diff = targetGain - gain;
-                if (std::fabs(diff) <= kGainRampStep)
-                {
-                    gain = targetGain;
-                }
-                else
-                {
-                    gain += (diff > 0.0f) ? kGainRampStep : -kGainRampStep;
-                }
-
-                for (UInt32 c = 0; c < copyCh; ++c)
-                {
-                    AudioBuffer &outBuf = outOutputData->mBuffers[c];
-                    if (outBuf.mData != nullptr)
-                    {
-                        const float sample = src[f * inCh + c] * gain;
-                        static_cast<float*>(outBuf.mData)[f] = sample;
-                        const float absSample = std::fabs(sample);
-                        if (absSample > blockPeak)
-                        {
-                            blockPeak = absSample;
-                        }
-                    }
-                }
-                if (inCh == 1 && outBufCount >= 2 && outOutputData->mBuffers[1].mData != nullptr)
-                {
-                    static_cast<float*>(outOutputData->mBuffers[1].mData)[f] =
-                        static_cast<float*>(outOutputData->mBuffers[0].mData)[f];
-                }
-            }
-        }
-    }
-    else // !inInterleaved && outInterleaved
-    {
-        AudioBuffer &outBuf = outOutputData->mBuffers[0];
-        if (outBuf.mData != nullptr && outBuf.mNumberChannels > 0 && inInputData->mBuffers[inOffset].mData != nullptr)
-        {
-            const UInt32 outCh = outBuf.mNumberChannels;
-            const UInt32 inFrames = inInputData->mBuffers[inOffset].mDataByteSize / sizeof(float);
-            const UInt32 outFrames = outBuf.mDataByteSize / (sizeof(float) * outCh);
-            const UInt32 frames = std::min(inFrames, outFrames);
-            const UInt32 copyCh = std::min(inBufCount, outCh);
-            auto *dst = static_cast<float*>(outBuf.mData);
-
-            for (UInt32 f = 0; f < frames; ++f)
-            {
-                const float diff = targetGain - gain;
-                if (std::fabs(diff) <= kGainRampStep)
-                {
-                    gain = targetGain;
-                }
-                else
-                {
-                    gain += (diff > 0.0f) ? kGainRampStep : -kGainRampStep;
-                }
-
-                for (UInt32 c = 0; c < copyCh; ++c)
-                {
-                    const AudioBuffer &inBuf = inInputData->mBuffers[inOffset + c];
-                    if (inBuf.mData != nullptr)
-                    {
-                        const float sample = static_cast<const float*>(inBuf.mData)[f] * gain;
-                        dst[f * outCh + c] = sample;
-                        const float absSample = std::fabs(sample);
-                        if (absSample > blockPeak)
-                        {
-                            blockPeak = absSample;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    m_currentGain = gain;
     if (blockPeak > 0.0f)
     {
         updateAtomicMax(m_peakAccumulator, blockPeak);
