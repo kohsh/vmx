@@ -38,14 +38,10 @@ add_library(vmx_core
     >
 )
 
-function(add_alias name target)
-    add_library(${name} ALIAS ${target})
-    set_target_properties(${target} PROPERTIES EXPORT_NAME ${name})
-endfunction()
+add_library(vmx::core ALIAS vmx_core)
+set_target_properties(vmx_core PROPERTIES EXPORT_NAME core)
 
-add_alias(vmx::core vmx_core)
-
-target_compile_features(vmx_core PUBLIC cxx_std_20) # required for jthread in WindowsVolumeMixer.h
+target_compile_features(vmx_core PUBLIC cxx_std_20) # required for jthread in WindowsUtils.h
 
 target_link_libraries(vmx_core PRIVATE $<$<PLATFORM_ID:Windows>:Version>)
 if (APPLE)
@@ -59,12 +55,27 @@ if (APPLE)
     )
 endif()
 
-target_include_directories(vmx_core PRIVATE $<BUILD_INTERFACE:${include_dir}> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../src>)
-target_include_directories(vmx_core PUBLIC $<BUILD_INTERFACE:${include_dir}>)
-target_include_directories(vmx_core SYSTEM INTERFACE $<INSTALL_INTERFACE:include>)
+target_include_directories(vmx_core
+    PRIVATE
+        $<BUILD_INTERFACE:${include_dir}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+    PUBLIC
+        $<BUILD_INTERFACE:${include_dir}>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
 
 if (MSVC)
     target_compile_options(vmx_core PRIVATE /W4 /WX)
 else()
     target_compile_options(vmx_core PRIVATE -Wall -Wextra -Wpedantic -Werror -Wmissing-declarations -Wdeprecated -Wshadow)
+endif()
+
+if(VMX_INSTALL)
+    install(
+        TARGETS vmx_core
+        EXPORT vmxTargets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
 endif()

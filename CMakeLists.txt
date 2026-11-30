@@ -2,19 +2,27 @@ cmake_minimum_required(VERSION 3.16)
 
 project(
     vmx
-    VERSION 0.0.1
+    VERSION 0.1.0
     DESCRIPTION "Volume Mixing Library"
     LANGUAGES CXX
 )
 
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    option(VMX_BUILD_EXAMPLES    "whether or not examples should be built" ON)
+    option(VMX_BUILD_SRC_PACKAGE "whether or not the source package should be built" ON)
+    option(VMX_INSTALL           "whether or not install targets should be generated" ON)
+else()
+    option(VMX_INSTALL           "whether or not install targets should be generated" OFF)
+endif()
+
 add_subdirectory(src)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-    option(VMX_BUILD_EXAMPLES    "whether or not examples should be build" ON)
-    option(VMX_BUILD_SRC_PACKAGE "whether or not the source package should be built" ON)
-
     if(VMX_BUILD_SRC_PACKAGE)
-        set(package_files include/ src/ CMakeLists.txt LICENSE)
+        set(package_files include/ src/ cmake/ CMakeLists.txt LICENSE)
         add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/vmx-src.zip
             COMMAND ${CMAKE_COMMAND} -E tar c ${CMAKE_CURRENT_BINARY_DIR}/vmx-src.zip --format=zip -- ${package_files}
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
@@ -25,4 +33,37 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     if(VMX_BUILD_EXAMPLES)
         add_subdirectory(examples)
     endif()
+endif()
+
+if(VMX_INSTALL)
+    install(
+        DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/include/
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+    )
+
+    install(
+        EXPORT vmxTargets
+        FILE vmxTargets.cmake
+        NAMESPACE vmx::
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/vmx
+    )
+
+    configure_package_config_file(
+        ${CMAKE_CURRENT_SOURCE_DIR}/cmake/vmxConfig.cmake.in
+        ${CMAKE_CURRENT_BINARY_DIR}/vmxConfig.cmake
+        INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/vmx
+    )
+
+    write_basic_package_version_file(
+        ${CMAKE_CURRENT_BINARY_DIR}/vmxConfigVersion.cmake
+        VERSION ${PROJECT_VERSION}
+        COMPATIBILITY SameMajorVersion
+    )
+
+    install(
+        FILES
+            ${CMAKE_CURRENT_BINARY_DIR}/vmxConfig.cmake
+            ${CMAKE_CURRENT_BINARY_DIR}/vmxConfigVersion.cmake
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/vmx
+    )
 endif()

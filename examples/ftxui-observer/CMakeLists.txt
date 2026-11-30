@@ -5,6 +5,7 @@ endif()
 include(FetchContent)
 
 # --- Fetch FTXUI --------------------------------------------------------------
+set(FTXUI_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 set(FTXUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(FTXUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(FTXUI_BUILD_DOCS OFF CACHE BOOL "" FORCE)
@@ -26,6 +27,7 @@ FetchContent_MakeAvailable(cli11)
 # ------------------------------------------------------------------------------
 
 # --- Fetch fmt ----------------------------------------------------------------
+set(FMT_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
   fmt
   GIT_REPOSITORY https://github.com/fmtlib/fmt
