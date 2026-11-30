@@ -21,6 +21,7 @@
 #include <AudioToolbox/AudioHardwareService.h>
 #include <CoreAudio/CoreAudio.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <dispatch/dispatch.h>
 
 namespace vmx
 {
@@ -130,19 +131,16 @@ public: /* Virtual Methods */
 private: /* Methods */
     void refreshState();
     void onPropertyChanged(UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses);
-    static OSStatus propertyListenerProc(
-        AudioObjectID objectId,
-        UInt32 numberAddresses,
-        const AudioObjectPropertyAddress *addresses,
-        void *clientData
-    );
 
 private: /* Members */
     std::recursive_mutex m_mutex;
+    std::atomic<bool> m_bDestroyed{false};
     AudioObjectID m_processObjectId = kAudioObjectUnknown;
     std::string m_id;
     pid_t m_pid = 0;
     std::string m_bundleId;
+    dispatch_queue_t m_listenerQueue = nullptr;
+    AudioObjectPropertyListenerBlock m_propertyListenerBlock = nullptr;
     std::vector<AudioObjectPropertyAddress> m_registeredListeners;
     std::unique_ptr<MacOSProcessTap> m_processTap;
 };
@@ -173,19 +171,16 @@ private: /* Methods */
     void refreshMute();
     void registerListenerIfPresent(const AudioObjectPropertyAddress &address);
     void onPropertyChanged(UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses);
-    static OSStatus propertyListenerProc(
-        AudioObjectID objectId,
-        UInt32 numberAddresses,
-        const AudioObjectPropertyAddress *addresses,
-        void *clientData
-    );
 
 private: /* Members */
     std::recursive_mutex m_mutex;
+    std::atomic<bool> m_bDestroyed{false};
     AudioDeviceID m_deviceId = kAudioObjectUnknown;
     std::string m_uid;
     std::atomic<float> m_cachedVolume{1.0f};
     std::atomic<bool> m_cachedMuted{false};
+    dispatch_queue_t m_listenerQueue = nullptr;
+    AudioObjectPropertyListenerBlock m_propertyListenerBlock = nullptr;
     std::vector<AudioObjectPropertyAddress> m_registeredListeners;
     std::map<AudioObjectID, std::shared_ptr<MacOSAudioSession>> m_sessions;
 };
@@ -205,22 +200,14 @@ private: /* Methods */
     void refreshProcesses();
     void peakSample();
     void onSystemPropertyChanged(UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses);
-    void onProcessPropertyChanged(AudioObjectID processObjectId, UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses);
-    static OSStatus systemPropertyListenerProc(
-        AudioObjectID objectId,
-        UInt32 numberAddresses,
-        const AudioObjectPropertyAddress *addresses,
-        void *clientData
-    );
-    static OSStatus processPropertyListenerProc(
-        AudioObjectID objectId,
-        UInt32 numberAddresses,
-        const AudioObjectPropertyAddress *addresses,
-        void *clientData
-    );
+    void onProcessPropertyChanged(UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses);
 
 private: /* Members */
     std::mutex m_mutex;
+    std::atomic<bool> m_bDestroyed{false};
+    dispatch_queue_t m_listenerQueue = nullptr;
+    AudioObjectPropertyListenerBlock m_systemListenerBlock = nullptr;
+    AudioObjectPropertyListenerBlock m_processListenerBlock = nullptr;
     std::vector<AudioObjectPropertyAddress> m_registeredSystemListeners;
     std::set<AudioObjectID> m_trackedProcessObjects;
     std::map<AudioDeviceID, std::shared_ptr<MacOSAudioDevice>> m_devicesByAudioId;

@@ -10,6 +10,7 @@
 #include <vector>
 
 /* ==== Operating System Includes ========================================== */
+#include <Block.h>
 #include <libproc.h>
 #include <unistd.h>
 
@@ -344,6 +345,22 @@ MacOSAudioSession::MacOSAudioSession(
     updatePeakSample(0.0f);
     refreshState();
 
+    m_listenerQueue = dispatch_queue_create("com.vmx.macos.session", DISPATCH_QUEUE_SERIAL);
+    m_propertyListenerBlock = Block_copy(^(UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses)
+    {
+        if (m_bDestroyed.load(std::memory_order_acquire))
+        {
+            return;
+        }
+        try
+        {
+            onPropertyChanged(numberAddresses, addresses);
+        }
+        catch (...)
+        {
+        }
+    });
+
     const AudioObjectPropertyAddress stateAddresses[] = {
         { kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
         { kAudioProcessPropertyIsRunning,       kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
@@ -353,7 +370,7 @@ MacOSAudioSession::MacOSAudioSession(
     {
         if (AudioObjectHasProperty(m_processObjectId, &address))
         {
-            if (AudioObjectAddPropertyListener(m_processObjectId, &address, &MacOSAudioSession::propertyListenerProc, this) == noErr)
+            if (AudioObjectAddPropertyListenerBlock(m_processObjectId, &address, m_listenerQueue, m_propertyListenerBlock) == noErr)
             {
                 m_registeredListeners.push_back(address);
             }
@@ -363,11 +380,26 @@ MacOSAudioSession::MacOSAudioSession(
 
 MacOSAudioSession::~MacOSAudioSession()
 {
+    m_bDestroyed.store(true, std::memory_order_release);
+
     for (const auto &address : m_registeredListeners)
     {
-        (void)AudioObjectRemovePropertyListener(m_processObjectId, &address, &MacOSAudioSession::propertyListenerProc, this);
+        (void)AudioObjectRemovePropertyListenerBlock(m_processObjectId, &address, m_listenerQueue, m_propertyListenerBlock);
     }
     m_registeredListeners.clear();
+
+    if (m_listenerQueue != nullptr)
+    {
+        dispatch_sync(m_listenerQueue, ^{});
+        dispatch_release(m_listenerQueue);
+        m_listenerQueue = nullptr;
+    }
+
+    if (m_propertyListenerBlock != nullptr)
+    {
+        Block_release(m_propertyListenerBlock);
+        m_propertyListenerBlock = nullptr;
+    }
 
     m_processTap.reset();
 }
@@ -443,31 +475,6 @@ MacOSAudioSession::onPropertyChanged(
     }
 }
 
-OSStatus
-MacOSAudioSession::propertyListenerProc(
-    AudioObjectID objectId,
-    UInt32 numberAddresses,
-    const AudioObjectPropertyAddress *addresses,
-    void *clientData
-)
-{
-    (void)objectId;
-    if (clientData == nullptr)
-    {
-        return noErr;
-    }
-
-    try
-    {
-        auto *self = static_cast<MacOSAudioSession*>(clientData);
-        self->onPropertyChanged(numberAddresses, addresses);
-    }
-    catch (...)
-    {
-    }
-    return noErr;
-}
-
 /* ==== MacOSAudioDevice Class ============================================= */
 MacOSAudioDevice::MacOSAudioDevice(AudioDeviceID deviceId, bool bDefaultDevice)
   : m_deviceId(deviceId)
@@ -489,6 +496,22 @@ MacOSAudioDevice::MacOSAudioDevice(AudioDeviceID deviceId, bool bDefaultDevice)
     refreshMute();
     updatePeakSample(0.0f);
 
+    m_listenerQueue = dispatch_queue_create("com.vmx.macos.device", DISPATCH_QUEUE_SERIAL);
+    m_propertyListenerBlock = Block_copy(^(UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses)
+    {
+        if (m_bDestroyed.load(std::memory_order_acquire))
+        {
+            return;
+        }
+        try
+        {
+            onPropertyChanged(numberAddresses, addresses);
+        }
+        catch (...)
+        {
+        }
+    });
+
     registerListenerIfPresent({ kAudioObjectPropertyName,                               kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain });
     registerListenerIfPresent({ kAudioDevicePropertyDeviceIsAlive,                      kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain });
     registerListenerIfPresent({ kAudioDevicePropertyJackIsConnected,                    kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain });
@@ -503,11 +526,26 @@ MacOSAudioDevice::MacOSAudioDevice(AudioDeviceID deviceId, bool bDefaultDevice)
 
 MacOSAudioDevice::~MacOSAudioDevice()
 {
+    m_bDestroyed.store(true, std::memory_order_release);
+
     for (const auto &address : m_registeredListeners)
     {
-        (void)AudioObjectRemovePropertyListener(m_deviceId, &address, &MacOSAudioDevice::propertyListenerProc, this);
+        (void)AudioObjectRemovePropertyListenerBlock(m_deviceId, &address, m_listenerQueue, m_propertyListenerBlock);
     }
     m_registeredListeners.clear();
+
+    if (m_listenerQueue != nullptr)
+    {
+        dispatch_sync(m_listenerQueue, ^{});
+        dispatch_release(m_listenerQueue);
+        m_listenerQueue = nullptr;
+    }
+
+    if (m_propertyListenerBlock != nullptr)
+    {
+        Block_release(m_propertyListenerBlock);
+        m_propertyListenerBlock = nullptr;
+    }
 }
 
 void
@@ -518,7 +556,7 @@ MacOSAudioDevice::registerListenerIfPresent(const AudioObjectPropertyAddress &ad
         return;
     }
 
-    if (AudioObjectAddPropertyListener(m_deviceId, &address, &MacOSAudioDevice::propertyListenerProc, this) == noErr)
+    if (AudioObjectAddPropertyListenerBlock(m_deviceId, &address, m_listenerQueue, m_propertyListenerBlock) == noErr)
     {
         m_registeredListeners.push_back(address);
     }
@@ -847,31 +885,6 @@ MacOSAudioDevice::onPropertyChanged(
     }
 }
 
-OSStatus
-MacOSAudioDevice::propertyListenerProc(
-    AudioObjectID objectId,
-    UInt32 numberAddresses,
-    const AudioObjectPropertyAddress *addresses,
-    void *clientData
-)
-{
-    (void)objectId;
-    if (clientData == nullptr)
-    {
-        return noErr;
-    }
-
-    try
-    {
-        auto *self = static_cast<MacOSAudioDevice*>(clientData);
-        self->onPropertyChanged(numberAddresses, addresses);
-    }
-    catch (...)
-    {
-    }
-    return noErr;
-}
-
 /* ==== MacOSVolumeMixer Class ============================================= */
 MacOSVolumeMixer::MacOSVolumeMixer()
   : m_peakSamplingThread([this]() { peakSample(); }, std::chrono::milliseconds(0))
@@ -893,6 +906,36 @@ MacOSVolumeMixer::MacOSVolumeMixer()
         &runLoop
     );
 
+    m_listenerQueue = dispatch_queue_create("com.vmx.macos.mixer", DISPATCH_QUEUE_SERIAL);
+    m_systemListenerBlock = Block_copy(^(UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses)
+    {
+        if (m_bDestroyed.load(std::memory_order_acquire))
+        {
+            return;
+        }
+        try
+        {
+            onSystemPropertyChanged(numberAddresses, addresses);
+        }
+        catch (...)
+        {
+        }
+    });
+    m_processListenerBlock = Block_copy(^(UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses)
+    {
+        if (m_bDestroyed.load(std::memory_order_acquire))
+        {
+            return;
+        }
+        try
+        {
+            onProcessPropertyChanged(numberAddresses, addresses);
+        }
+        catch (...)
+        {
+        }
+    });
+
     refreshDevices();
     refreshProcesses();
 
@@ -906,7 +949,7 @@ MacOSVolumeMixer::MacOSVolumeMixer()
     {
         if (AudioObjectHasProperty(kAudioObjectSystemObject, &address))
         {
-            if (AudioObjectAddPropertyListener(kAudioObjectSystemObject, &address, &MacOSVolumeMixer::systemPropertyListenerProc, this) == noErr)
+            if (AudioObjectAddPropertyListenerBlock(kAudioObjectSystemObject, &address, m_listenerQueue, m_systemListenerBlock) == noErr)
             {
                 m_registeredSystemListeners.push_back(address);
             }
@@ -916,13 +959,14 @@ MacOSVolumeMixer::MacOSVolumeMixer()
 
 MacOSVolumeMixer::~MacOSVolumeMixer()
 {
+    m_bDestroyed.store(true, std::memory_order_release);
     m_peakSamplingThread.stop();
 
     // Unregister CoreAudio listeners without holding m_mutex to avoid deadlocks
     // with in-flight HAL notification callbacks.
     for (const auto &address : m_registeredSystemListeners)
     {
-        (void)AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &address, &MacOSVolumeMixer::systemPropertyListenerProc, this);
+        (void)AudioObjectRemovePropertyListenerBlock(kAudioObjectSystemObject, &address, m_listenerQueue, m_systemListenerBlock);
     }
     m_registeredSystemListeners.clear();
 
@@ -939,7 +983,26 @@ MacOSVolumeMixer::~MacOSVolumeMixer()
     };
     for (AudioObjectID procId : processIdsToUnregister)
     {
-        (void)AudioObjectRemovePropertyListener(procId, &procDevicesAddress, &MacOSVolumeMixer::processPropertyListenerProc, this);
+        (void)AudioObjectRemovePropertyListenerBlock(procId, &procDevicesAddress, m_listenerQueue, m_processListenerBlock);
+    }
+
+    if (m_listenerQueue != nullptr)
+    {
+        dispatch_sync(m_listenerQueue, ^{});
+        dispatch_release(m_listenerQueue);
+        m_listenerQueue = nullptr;
+    }
+
+    if (m_systemListenerBlock != nullptr)
+    {
+        Block_release(m_systemListenerBlock);
+        m_systemListenerBlock = nullptr;
+    }
+
+    if (m_processListenerBlock != nullptr)
+    {
+        Block_release(m_processListenerBlock);
+        m_processListenerBlock = nullptr;
     }
 
     std::map<AudioDeviceID, std::shared_ptr<MacOSAudioDevice>> devicesToDestroy;
@@ -1194,14 +1257,14 @@ MacOSVolumeMixer::refreshProcesses()
 
     for (AudioObjectID procId : removedProcesses)
     {
-        (void)AudioObjectRemovePropertyListener(procId, &procDevicesAddress, &MacOSVolumeMixer::processPropertyListenerProc, this);
+        (void)AudioObjectRemovePropertyListenerBlock(procId, &procDevicesAddress, m_listenerQueue, m_processListenerBlock);
     }
 
     for (AudioObjectID procId : addedProcesses)
     {
         if (AudioObjectHasProperty(procId, &procDevicesAddress))
         {
-            (void)AudioObjectAddPropertyListener(procId, &procDevicesAddress, &MacOSVolumeMixer::processPropertyListenerProc, this);
+            (void)AudioObjectAddPropertyListenerBlock(procId, &procDevicesAddress, m_listenerQueue, m_processListenerBlock);
         }
     }
 }
@@ -1257,64 +1320,13 @@ MacOSVolumeMixer::onSystemPropertyChanged(
 
 void
 MacOSVolumeMixer::onProcessPropertyChanged(
-    AudioObjectID processObjectId,
     UInt32 numberAddresses,
     const AudioObjectPropertyAddress *addresses
 )
 {
-    (void)processObjectId;
     (void)numberAddresses;
     (void)addresses;
     refreshProcesses();
-}
-
-OSStatus
-MacOSVolumeMixer::systemPropertyListenerProc(
-    AudioObjectID objectId,
-    UInt32 numberAddresses,
-    const AudioObjectPropertyAddress *addresses,
-    void *clientData
-)
-{
-    (void)objectId;
-    if (clientData == nullptr)
-    {
-        return noErr;
-    }
-
-    try
-    {
-        auto *self = static_cast<MacOSVolumeMixer*>(clientData);
-        self->onSystemPropertyChanged(numberAddresses, addresses);
-    }
-    catch (...)
-    {
-    }
-    return noErr;
-}
-
-OSStatus
-MacOSVolumeMixer::processPropertyListenerProc(
-    AudioObjectID objectId,
-    UInt32 numberAddresses,
-    const AudioObjectPropertyAddress *addresses,
-    void *clientData
-)
-{
-    if (clientData == nullptr)
-    {
-        return noErr;
-    }
-
-    try
-    {
-        auto *self = static_cast<MacOSVolumeMixer*>(clientData);
-        self->onProcessPropertyChanged(objectId, numberAddresses, addresses);
-    }
-    catch (...)
-    {
-    }
-    return noErr;
 }
 
 /* ==== Factory Functions ================================================== */
