@@ -325,6 +325,10 @@ MacOSAudioSession::MacOSAudioSession(
     if (auto pid = getPropertyData<pid_t>(m_processObjectId, kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal))
     {
         m_pid = *pid;
+        if (m_pid > 0)
+        {
+            updateProcessId(static_cast<uint32_t>(m_pid));
+        }
     }
 
     if (auto bundleId = getStringProperty(m_processObjectId, kAudioProcessPropertyBundleID, kAudioObjectPropertyScopeGlobal))

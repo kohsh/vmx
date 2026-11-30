@@ -328,6 +328,62 @@ AudioSession::updateMute
     });
 }
 
+std::string
+AudioSession::getName() const
+{
+    LOCK_GUARD(m_mutex);
+    return m_name;
+}
+
+std::string
+AudioSession::getIconPath() const
+{
+    LOCK_GUARD(m_mutex);
+    return m_iconPath;
+}
+
+AudioSession::State
+AudioSession::getState() const
+{
+    LOCK_GUARD(m_mutex);
+    return m_state;
+}
+
+float
+AudioSession::getVolume() const
+{
+    LOCK_GUARD(m_mutex);
+    return m_volume;
+}
+
+bool
+AudioSession::isMuted() const
+{
+    LOCK_GUARD(m_mutex);
+    return m_bMuted;
+}
+
+float
+AudioSession::getPeak() const
+{
+    LOCK_GUARD(m_mutex);
+    return m_peak;
+}
+
+uint32_t
+AudioSession::getProcessId() const
+{
+    LOCK_GUARD(m_mutex);
+    return m_processId;
+}
+
+bool
+AudioSession::isSystemSounds() const
+{
+    LOCK_GUARD(m_mutex);
+    return m_bSystemSounds;
+}
+
 AudioSession::ControlCapability
 AudioSession::getControlCapability() const
 {
@@ -339,6 +395,26 @@ bool
 AudioSession::canControlVolume() const
 {
     return getControlCapability() == ControlCapability::Full;
+}
+
+void
+AudioSession::updateProcessId
+(
+    uint32_t processId
+)
+{
+    LOCK_GUARD(m_mutex);
+    m_processId = processId;
+}
+
+void
+AudioSession::updateSystemSounds
+(
+    bool bSystemSounds
+)
+{
+    LOCK_GUARD(m_mutex);
+    m_bSystemSounds = bSystemSounds;
 }
 
 void
@@ -468,6 +544,67 @@ AudioDevice::removeObserver
         ),
         m_observers.end()
     );
+}
+
+std::string
+AudioDevice::getName() const
+{
+    LOCK_GUARD(m_mutex);
+    return m_name;
+}
+
+std::string
+AudioDevice::getIconPath() const
+{
+    LOCK_GUARD(m_mutex);
+    return m_iconPath;
+}
+
+AudioDevice::State
+AudioDevice::getState() const
+{
+    LOCK_GUARD(m_mutex);
+    return m_state;
+}
+
+bool
+AudioDevice::isDefault() const
+{
+    LOCK_GUARD(m_mutex);
+    return m_bIsDefaultDevice;
+}
+
+float
+AudioDevice::getVolume() const
+{
+    LOCK_GUARD(m_mutex);
+    return m_volume;
+}
+
+bool
+AudioDevice::isMuted() const
+{
+    LOCK_GUARD(m_mutex);
+    return m_bMuted;
+}
+
+float
+AudioDevice::getPeak() const
+{
+    LOCK_GUARD(m_mutex);
+    return m_peak;
+}
+
+std::map<std::string, std::weak_ptr<AudioSession>>
+AudioDevice::getSessions() const
+{
+    LOCK_GUARD(m_mutex);
+    std::map<std::string, std::weak_ptr<AudioSession>> result;
+    for (const auto &entry : m_audioSessions)
+    {
+        result.emplace(entry.first, entry.second);
+    }
+    return result;
 }
 
 void
@@ -672,6 +809,18 @@ VolumeMixer::removeObserver
         ),
         m_observers.end()
     );
+}
+
+std::map<std::string, std::weak_ptr<AudioDevice>>
+VolumeMixer::getDevices() const
+{
+    LOCK_GUARD(m_mutex);
+    std::map<std::string, std::weak_ptr<AudioDevice>> result;
+    for (const auto &entry : m_audioDevices)
+    {
+        result.emplace(entry.first, entry.second);
+    }
+    return result;
 }
 
 void

@@ -2,6 +2,7 @@
 
 /* ==== Standard Library Includes ========================================== */
 #include <chrono>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -50,6 +51,14 @@ public: /* Methods */
     AudioSession();
     void addObserver(std::shared_ptr<Observer> pObserver, bool bNotifyNow);
     void removeObserver(std::shared_ptr<Observer> pObserver);
+    std::string getName() const;
+    std::string getIconPath() const;
+    State getState() const;
+    float getVolume() const;
+    bool isMuted() const;
+    float getPeak() const;
+    uint32_t getProcessId() const;
+    bool isSystemSounds() const;
     ControlCapability getControlCapability() const;
     bool canControlVolume() const;
 
@@ -65,6 +74,8 @@ protected: /* Methods */
     void updateVolume(float volume);
     void updateMute(bool bMuted);
     void updatePeakSample(float peak);
+    void updateProcessId(uint32_t processId);
+    void updateSystemSounds(bool bSystemSounds);
     void updateControlCapability(ControlCapability capability);
 
 private: /* Members */
@@ -76,6 +87,8 @@ private: /* Members */
     float m_volume = 0.0f;
     bool m_bMuted = false;
     float m_peak = 0.0f;
+    uint32_t m_processId = 0;
+    bool m_bSystemSounds = false;
     ControlCapability m_controlCapability = ControlCapability::Full;
     std::vector<std::weak_ptr<Observer>> m_observers;
 };
@@ -112,6 +125,14 @@ public: /* Methods */
     AudioDevice();
     void addObserver(std::shared_ptr<Observer> pObserver, bool bNotifyNow);
     void removeObserver(std::shared_ptr<Observer> pObserver);
+    std::string getName() const;
+    std::string getIconPath() const;
+    State getState() const;
+    bool isDefault() const;
+    float getVolume() const;
+    bool isMuted() const;
+    float getPeak() const;
+    std::map<std::string, std::weak_ptr<AudioSession>> getSessions() const;
 
 public: /* Virtual Methods */
     virtual ~AudioDevice();
@@ -131,7 +152,7 @@ protected: /* Methods */
 
 private: /* Members */
     std::shared_ptr<NotificationDispatcher> m_dispatcher;
-    std::recursive_mutex m_mutex;
+    mutable std::recursive_mutex m_mutex;
     std::string m_name = "";
     std::string m_iconPath = "";
     State m_state = State::Unknown;
@@ -158,6 +179,7 @@ public: /* Methods */
     VolumeMixer();
     void addObserver(std::shared_ptr<Observer> pObserver, bool bNotifyNow);
     void removeObserver(std::shared_ptr<Observer> pObserver);
+    std::map<std::string, std::weak_ptr<AudioDevice>> getDevices() const;
 
 public: /* Virtual Methods */
     virtual ~VolumeMixer();
@@ -169,7 +191,7 @@ protected: /* Methods */
 
 private: /* Members */
     std::shared_ptr<NotificationDispatcher> m_dispatcher;
-    std::mutex m_mutex;
+    mutable std::mutex m_mutex;
     std::vector<std::weak_ptr<Observer>> m_observers;
     std::map<std::string /*audioDeviceId*/, std::shared_ptr<AudioDevice>> m_audioDevices;
 };

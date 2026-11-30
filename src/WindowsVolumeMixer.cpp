@@ -136,6 +136,7 @@ WindowsAudioSession::WindowsAudioSession
     hr = m_pAudioSessionControl2->GetProcessId(&processId);
     CHECK_HRESULT(hr);
     m_pid = processId;
+    updateProcessId(static_cast<uint32_t>(m_pid));
 
     hr = m_pAudioSessionControl2->GetSessionInstanceIdentifier(&wstring);
     CHECK_HRESULT(hr);
@@ -147,6 +148,7 @@ WindowsAudioSession::WindowsAudioSession
     }
 
     m_bSystemsSoundSession = (m_pAudioSessionControl2->IsSystemSoundsSession() == S_OK);
+    updateSystemSounds(m_bSystemsSoundSession);
 
     hr = m_pAudioSessionControl->GetDisplayName(&wstring);
     CHECK_HRESULT(hr);
