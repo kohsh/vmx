@@ -42,7 +42,7 @@ private: /* Methods */
     bool startLocked(bool bMuteWhenTapped);
     void stopLocked();
     bool needsInterception() const;
-    void ensureInterceptionIfReady();
+    void updateInterceptionMode();
 
     OSStatus processAudio(
         const AudioBufferList *inInputData,

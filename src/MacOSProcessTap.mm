@@ -172,20 +172,20 @@ void
 MacOSProcessTap::setVolume(float volume)
 {
     m_targetVolume.store(std::clamp(volume, 0.0f, 1.0f), std::memory_order_relaxed);
-    ensureInterceptionIfReady();
+    updateInterceptionMode();
 }
 
 void
 MacOSProcessTap::setMute(bool bMuted)
 {
     m_bMuted.store(bMuted, std::memory_order_relaxed);
-    ensureInterceptionIfReady();
+    updateInterceptionMode();
 }
 
 float
 MacOSProcessTap::consumePeak()
 {
-    ensureInterceptionIfReady();
+    updateInterceptionMode();
     return std::clamp(m_peakAccumulator.exchange(0.0f, std::memory_order_relaxed), 0.0f, 1.0f);
 }
 
@@ -197,32 +197,52 @@ MacOSProcessTap::needsInterception() const
 }
 
 void
-MacOSProcessTap::ensureInterceptionIfReady()
+MacOSProcessTap::updateInterceptionMode()
 {
-    if (!m_bAudioObserved.load(std::memory_order_relaxed) || !needsInterception())
+    const bool wantInterception =
+        m_bAudioObserved.load(std::memory_order_relaxed) && needsInterception();
+    if (wantInterception == m_bPassthroughActive.load(std::memory_order_relaxed))
     {
         return;
     }
 
     std::lock_guard<std::mutex> lock(m_lifecycleMutex);
-    if (m_bInterceptionEnabled || !m_bStarted)
+    if (!m_bStarted)
+    {
+        return;
+    }
+
+    const bool wantInterceptionLocked =
+        m_bAudioObserved.load(std::memory_order_relaxed) && needsInterception();
+    if (wantInterceptionLocked == m_bInterceptionEnabled)
     {
         return;
     }
 
     stopLocked();
-    m_currentGain = m_bMuted.load(std::memory_order_relaxed)
-        ? 0.0f
-        : m_targetVolume.load(std::memory_order_relaxed);
-    m_bPassthroughActive.store(true, std::memory_order_relaxed);
 
-    if (startLocked(/*bMuteWhenTapped=*/true))
+    if (wantInterceptionLocked)
     {
-        m_bInterceptionEnabled = true;
+        m_currentGain = m_bMuted.load(std::memory_order_relaxed)
+            ? 0.0f
+            : m_targetVolume.load(std::memory_order_relaxed);
+        m_bPassthroughActive.store(true, std::memory_order_relaxed);
+
+        if (startLocked(/*bMuteWhenTapped=*/true))
+        {
+            m_bInterceptionEnabled = true;
+        }
+        else
+        {
+            m_bPassthroughActive.store(false, std::memory_order_relaxed);
+            (void)startLocked(/*bMuteWhenTapped=*/false);
+        }
     }
     else
     {
+        m_currentGain = 1.0f;
         m_bPassthroughActive.store(false, std::memory_order_relaxed);
+        m_bInterceptionEnabled = false;
         (void)startLocked(/*bMuteWhenTapped=*/false);
     }
 }
