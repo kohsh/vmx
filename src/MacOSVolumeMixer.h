@@ -110,6 +110,69 @@ private:
     std::thread m_thread;
 };
 
+struct MacOSSessionSettings
+{
+    float volume = 1.0f;
+    bool bMuted = false;
+};
+
+class MacOSSessionStateCache
+{
+public:
+    MacOSSessionSettings lookup(pid_t pid, const std::string &bundleId) const
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (pid > 0)
+        {
+            auto it = m_byPid.find(pid);
+            if (it != m_byPid.end())
+            {
+                return it->second;
+            }
+        }
+        if (!bundleId.empty())
+        {
+            auto it = m_byBundleId.find(bundleId);
+            if (it != m_byBundleId.end())
+            {
+                return it->second;
+            }
+        }
+        return {};
+    }
+
+    void updateVolume(pid_t pid, const std::string &bundleId, float volume)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (pid > 0)
+        {
+            m_byPid[pid].volume = volume;
+        }
+        if (!bundleId.empty())
+        {
+            m_byBundleId[bundleId].volume = volume;
+        }
+    }
+
+    void updateMute(pid_t pid, const std::string &bundleId, bool bMuted)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (pid > 0)
+        {
+            m_byPid[pid].bMuted = bMuted;
+        }
+        if (!bundleId.empty())
+        {
+            m_byBundleId[bundleId].bMuted = bMuted;
+        }
+    }
+
+private:
+    mutable std::mutex m_mutex;
+    std::map<pid_t, MacOSSessionSettings> m_byPid;
+    std::map<std::string, MacOSSessionSettings> m_byBundleId;
+};
+
 /* ==== Volume Mixer Classes =============================================== */
 class MacOSAudioSession : public AudioSession
 {
@@ -117,7 +180,8 @@ public: /* Methods */
     MacOSAudioSession(
         AudioObjectID processObjectId,
         AudioDeviceID targetDeviceId,
-        const std::string &targetDeviceUid
+        const std::string &targetDeviceUid,
+        std::shared_ptr<MacOSSessionStateCache> stateCache
     );
     std::string getId() const { return m_id; }
     AudioObjectID getObjectId() const { return m_processObjectId; }
@@ -142,13 +206,18 @@ private: /* Members */
     dispatch_queue_t m_listenerQueue = nullptr;
     AudioObjectPropertyListenerBlock m_propertyListenerBlock = nullptr;
     std::vector<AudioObjectPropertyAddress> m_registeredListeners;
+    std::shared_ptr<MacOSSessionStateCache> m_stateCache;
     std::unique_ptr<MacOSProcessTap> m_processTap;
 };
 
 class MacOSAudioDevice : public AudioDevice
 {
 public: /* Methods */
-    MacOSAudioDevice(AudioDeviceID deviceId, bool bDefaultDevice);
+    MacOSAudioDevice(
+        AudioDeviceID deviceId,
+        bool bDefaultDevice,
+        std::shared_ptr<MacOSSessionStateCache> sessionStateCache
+    );
     std::string getUid() const { return m_uid; }
     AudioDeviceID getDeviceId() const { return m_deviceId; }
     void setDefaultDevice(bool bDefaultDevice);
@@ -183,6 +252,7 @@ private: /* Members */
     dispatch_queue_t m_listenerQueue = nullptr;
     AudioObjectPropertyListenerBlock m_propertyListenerBlock = nullptr;
     std::vector<AudioObjectPropertyAddress> m_registeredListeners;
+    std::shared_ptr<MacOSSessionStateCache> m_sessionStateCache;
     std::map<AudioObjectID, std::shared_ptr<MacOSAudioSession>> m_sessions;
 };
 
@@ -211,6 +281,7 @@ private: /* Members */
     AudioObjectPropertyListenerBlock m_processListenerBlock = nullptr;
     std::vector<AudioObjectPropertyAddress> m_registeredSystemListeners;
     std::set<AudioObjectID> m_trackedProcessObjects;
+    std::shared_ptr<MacOSSessionStateCache> m_sessionStateCache;
     std::map<AudioDeviceID, std::shared_ptr<MacOSAudioDevice>> m_devicesByAudioId;
     MacOSPeriodicWorkThread m_peakSamplingThread;
 };

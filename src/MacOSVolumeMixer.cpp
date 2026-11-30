@@ -315,10 +315,12 @@ std::string resolveProcessName(pid_t pid, const std::string &bundleId, std::stri
 MacOSAudioSession::MacOSAudioSession(
     AudioObjectID processObjectId,
     AudioDeviceID targetDeviceId,
-    const std::string &targetDeviceUid
+    const std::string &targetDeviceUid,
+    std::shared_ptr<MacOSSessionStateCache> stateCache
 )
   : m_processObjectId(processObjectId),
-    m_id(std::to_string(processObjectId))
+    m_id(std::to_string(processObjectId)),
+    m_stateCache(std::move(stateCache))
 {
     if (auto pid = getPropertyData<pid_t>(m_processObjectId, kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal))
     {
@@ -335,6 +337,10 @@ MacOSAudioSession::MacOSAudioSession(
     updateName(name.empty() ? m_id : name);
     updateIconPath(appPath);
 
+    const MacOSSessionSettings initialSettings = m_stateCache
+        ? m_stateCache->lookup(m_pid, m_bundleId)
+        : MacOSSessionSettings{};
+
     // Create a TCC-gated CoreAudio process tap for per-session volume, mute,
     // and peak metering. Degrades gracefully if TCC permission is denied or
     // the OS does not support process tapping.
@@ -343,17 +349,22 @@ MacOSAudioSession::MacOSAudioSession(
     {
         updateControlCapability(ControlCapability::Unsupported);
     }
-    else if (m_processTap->isAuthorized())
-    {
-        updateControlCapability(ControlCapability::Full);
-    }
     else
     {
-        updateControlCapability(ControlCapability::PendingAuthorization);
+        m_processTap->setVolume(initialSettings.volume);
+        m_processTap->setMute(initialSettings.bMuted);
+        if (m_processTap->isAuthorized())
+        {
+            updateControlCapability(ControlCapability::Full);
+        }
+        else
+        {
+            updateControlCapability(ControlCapability::PendingAuthorization);
+        }
     }
 
-    updateVolume(1.0f);
-    updateMute(false);
+    updateVolume(initialSettings.volume);
+    updateMute(initialSettings.bMuted);
     updatePeakSample(0.0f);
     refreshState();
 
@@ -420,6 +431,10 @@ void
 MacOSAudioSession::changeVolume(float volume)
 {
     const float clamped = std::clamp(volume, 0.0f, 1.0f);
+    if (m_stateCache)
+    {
+        m_stateCache->updateVolume(m_pid, m_bundleId, clamped);
+    }
     if (m_processTap)
     {
         m_processTap->setVolume(clamped);
@@ -434,6 +449,10 @@ MacOSAudioSession::changeVolume(float volume)
 void
 MacOSAudioSession::changeMute(bool bMuted)
 {
+    if (m_stateCache)
+    {
+        m_stateCache->updateMute(m_pid, m_bundleId, bMuted);
+    }
     if (m_processTap)
     {
         m_processTap->setMute(bMuted);
@@ -500,9 +519,14 @@ MacOSAudioSession::onPropertyChanged(
 }
 
 /* ==== MacOSAudioDevice Class ============================================= */
-MacOSAudioDevice::MacOSAudioDevice(AudioDeviceID deviceId, bool bDefaultDevice)
+MacOSAudioDevice::MacOSAudioDevice(
+    AudioDeviceID deviceId,
+    bool bDefaultDevice,
+    std::shared_ptr<MacOSSessionStateCache> sessionStateCache
+)
   : m_deviceId(deviceId),
-    m_outputChannelCount(getOutputChannelCount(deviceId))
+    m_outputChannelCount(getOutputChannelCount(deviceId)),
+    m_sessionStateCache(std::move(sessionStateCache))
 {
     if (auto uid = getStringProperty(m_deviceId, kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal))
     {
@@ -641,7 +665,10 @@ MacOSAudioDevice::syncSessions(const std::set<AudioObjectID> &activeProcessObjec
     createdSessions.reserve(toCreate.size());
     for (AudioObjectID procId : toCreate)
     {
-        createdSessions.emplace_back(procId, std::make_shared<MacOSAudioSession>(procId, m_deviceId, m_uid));
+        createdSessions.emplace_back(
+            procId,
+            std::make_shared<MacOSAudioSession>(procId, m_deviceId, m_uid, m_sessionStateCache)
+        );
     }
 
     std::vector<std::shared_ptr<MacOSAudioSession>> duplicateSessions;
@@ -913,7 +940,8 @@ MacOSAudioDevice::onPropertyChanged(
 
 /* ==== MacOSVolumeMixer Class ============================================= */
 MacOSVolumeMixer::MacOSVolumeMixer()
-  : m_peakSamplingThread([this]() { peakSample(); }, std::chrono::milliseconds(0))
+  : m_sessionStateCache(std::make_shared<MacOSSessionStateCache>()),
+    m_peakSamplingThread([this]() { peakSample(); }, std::chrono::milliseconds(0))
 {
     // Instruct CoreAudio HAL to deliver property notifications on its own
     // background thread rather than requiring callers to pump a CFRunLoop.
@@ -1142,7 +1170,10 @@ MacOSVolumeMixer::refreshDevices()
     createdDevices.reserve(devicesToCreate.size());
     for (AudioDeviceID deviceId : devicesToCreate)
     {
-        createdDevices.emplace_back(deviceId, std::make_shared<MacOSAudioDevice>(deviceId, deviceId == defaultDeviceId));
+        createdDevices.emplace_back(
+            deviceId,
+            std::make_shared<MacOSAudioDevice>(deviceId, deviceId == defaultDeviceId, m_sessionStateCache)
+        );
     }
 
     std::vector<std::shared_ptr<MacOSAudioDevice>> duplicateDevices;
