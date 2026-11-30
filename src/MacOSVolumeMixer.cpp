@@ -375,7 +375,6 @@ MacOSAudioSession::~MacOSAudioSession()
 void
 MacOSAudioSession::changeVolume(float volume)
 {
-    LOCK_GUARD(m_mutex);
     const float clamped = std::clamp(volume, 0.0f, 1.0f);
     if (m_processTap)
     {
@@ -387,7 +386,6 @@ MacOSAudioSession::changeVolume(float volume)
 void
 MacOSAudioSession::changeMute(bool bMuted)
 {
-    LOCK_GUARD(m_mutex);
     if (m_processTap)
     {
         m_processTap->setMute(bMuted);
@@ -398,7 +396,6 @@ MacOSAudioSession::changeMute(bool bMuted)
 float
 MacOSAudioSession::peakSample()
 {
-    LOCK_GUARD(m_mutex);
     const float peak = m_processTap ? m_processTap->consumePeak() : 0.0f;
     updatePeakSample(peak);
     return peak;
@@ -606,11 +603,20 @@ MacOSAudioDevice::syncSessions(const std::set<AudioObjectID> &activeProcessObjec
 void
 MacOSAudioDevice::peakSample()
 {
-    LOCK_GUARD(m_mutex);
-    float maxSessionPeak = 0.0f;
-    for (auto &entry : m_sessions)
+    std::vector<std::shared_ptr<MacOSAudioSession>> sessionsSnapshot;
     {
-        const float sessionPeak = entry.second->peakSample();
+        LOCK_GUARD(m_mutex);
+        sessionsSnapshot.reserve(m_sessions.size());
+        for (const auto &entry : m_sessions)
+        {
+            sessionsSnapshot.push_back(entry.second);
+        }
+    }
+
+    float maxSessionPeak = 0.0f;
+    for (const auto &session : sessionsSnapshot)
+    {
+        const float sessionPeak = session->peakSample();
         if (sessionPeak > maxSessionPeak)
         {
             maxSessionPeak = sessionPeak;
@@ -953,10 +959,19 @@ MacOSVolumeMixer::setPeakSamplingPeriod(std::chrono::milliseconds period)
 void
 MacOSVolumeMixer::peakSample()
 {
-    LOCK_GUARD(m_mutex);
-    for (auto &entry : m_devicesByAudioId)
+    std::vector<std::shared_ptr<MacOSAudioDevice>> devicesSnapshot;
     {
-        entry.second->peakSample();
+        LOCK_GUARD(m_mutex);
+        devicesSnapshot.reserve(m_devicesByAudioId.size());
+        for (const auto &entry : m_devicesByAudioId)
+        {
+            devicesSnapshot.push_back(entry.second);
+        }
+    }
+
+    for (const auto &device : devicesSnapshot)
+    {
+        device->peakSample();
     }
 }
 
