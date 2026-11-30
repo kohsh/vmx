@@ -61,7 +61,17 @@ FTXUIAudioSessionObserver::FTXUIAudioSessionObserver
             }
         }
 
-        return ftxui::window(ftxui::text(m_name) | ftxui::bold | ftxui::color(ftxui::Color::Green),
+        std::string title = m_name;
+        if (m_controlCapability == vmx::AudioSession::ControlCapability::PendingAuthorization)
+        {
+            title += " [awaiting audio permission]";
+        }
+        else if (m_controlCapability == vmx::AudioSession::ControlCapability::Unsupported)
+        {
+            title += " [read-only]";
+        }
+
+        return ftxui::window(ftxui::text(title) | ftxui::bold | ftxui::color(ftxui::Color::Green),
             ftxui::vbox(
             {
                 ftxui::hbox({ftxui::text("Peak:   ["), ftxui::gauge(m_peak), ftxui::text("] " + percentStr(m_peak))}),
@@ -170,6 +180,19 @@ FTXUIAudioSessionObserver::onPeakSample
     {
         LOCK_GUARD(m_mutex);
         m_peak = peak;
+    }
+    m_updateScreenFunc();
+}
+
+void
+FTXUIAudioSessionObserver::onControlCapabilityChange
+(
+    vmx::AudioSession::ControlCapability capability
+)
+{
+    {
+        LOCK_GUARD(m_mutex);
+        m_controlCapability = capability;
     }
     m_updateScreenFunc();
 }

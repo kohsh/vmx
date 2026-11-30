@@ -211,6 +211,7 @@ AudioSession::addObserver
         float volume = m_volume;
         bool bMuted = m_bMuted;
         float peak = m_peak;
+        ControlCapability capability = m_controlCapability;
 
         m_dispatcher->enqueue(
             [weakObs = std::move(ptr),
@@ -219,7 +220,8 @@ AudioSession::addObserver
              state,
              volume,
              bMuted,
-             peak]()
+             peak,
+             capability]()
             {
                 if (auto obs = weakObs.lock())
                 {
@@ -229,6 +231,7 @@ AudioSession::addObserver
                     obs->onVolumeChange(volume);
                     obs->onMuteChange(bMuted);
                     obs->onPeakSample(peak);
+                    obs->onControlCapabilityChange(capability);
                 }
             }
         );
@@ -322,6 +325,33 @@ AudioSession::updateMute
     m_bMuted = bMuted;
     dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [bMuted](Observer &obs) {
         obs.onMuteChange(bMuted);
+    });
+}
+
+AudioSession::ControlCapability
+AudioSession::getControlCapability() const
+{
+    LOCK_GUARD(m_mutex);
+    return m_controlCapability;
+}
+
+bool
+AudioSession::canControlVolume() const
+{
+    return getControlCapability() == ControlCapability::Full;
+}
+
+void
+AudioSession::updateControlCapability
+(
+    ControlCapability capability
+)
+{
+    LOCK_GUARD(m_mutex);
+    if (m_controlCapability == capability) return;
+    m_controlCapability = capability;
+    dispatchToObservers(m_dispatcher, snapshotAndPrune(m_observers), [capability](Observer &obs) {
+        obs.onControlCapabilityChange(capability);
     });
 }
 

@@ -187,6 +187,7 @@ WindowsAudioSession::WindowsAudioSession
     hr = m_pAudioMeterInformation->GetPeakValue(&peak);
     CHECK_HRESULT(hr);
     updatePeakSample(peak);
+    updateControlCapability(ControlCapability::Full);
 }
 
 WindowsAudioSession::~WindowsAudioSession()

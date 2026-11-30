@@ -25,6 +25,13 @@ public: /* Enums */
         Unknown,
     };
 
+    enum class ControlCapability
+    {
+        Full,
+        PendingAuthorization,
+        Unsupported,
+    };
+
 public: /* Classes */
     class Observer
     {
@@ -36,12 +43,15 @@ public: /* Classes */
         virtual void onVolumeChange(float volume) = 0;
         virtual void onMuteChange(bool bMuted) = 0;
         virtual void onPeakSample(float peak) = 0;
+        virtual void onControlCapabilityChange(ControlCapability capability) { (void)capability; }
     };
 
 public: /* Methods */
     AudioSession();
     void addObserver(std::shared_ptr<Observer> pObserver, bool bNotifyNow);
     void removeObserver(std::shared_ptr<Observer> pObserver);
+    ControlCapability getControlCapability() const;
+    bool canControlVolume() const;
 
 public: /* Virtual Methods */
     virtual ~AudioSession();
@@ -55,16 +65,18 @@ protected: /* Methods */
     void updateVolume(float volume);
     void updateMute(bool bMuted);
     void updatePeakSample(float peak);
+    void updateControlCapability(ControlCapability capability);
 
 private: /* Members */
     std::shared_ptr<NotificationDispatcher> m_dispatcher;
-    std::recursive_mutex m_mutex;
+    mutable std::recursive_mutex m_mutex;
     std::string m_name = "";
     std::string m_iconPath = "";
     State m_state = State::Unknown;
     float m_volume = 0.0f;
     bool m_bMuted = false;
     float m_peak = 0.0f;
+    ControlCapability m_controlCapability = ControlCapability::Full;
     std::vector<std::weak_ptr<Observer>> m_observers;
 };
 

@@ -31,6 +31,7 @@ public: /* Virtual Methods */
     virtual void onVolumeChange(float volume) override;
     virtual void onMuteChange(bool bMuted) override;
     virtual void onPeakSample(float peak) override;
+    virtual void onControlCapabilityChange(vmx::AudioSession::ControlCapability capability) override;
 
 private:
     std::recursive_mutex m_mutex;
@@ -44,6 +45,7 @@ private:
     std::string m_name = "";
     std::string m_iconPath = "";
     vmx::AudioSession::State m_state = vmx::AudioSession::State::Unknown;
+    vmx::AudioSession::ControlCapability m_controlCapability = vmx::AudioSession::ControlCapability::Full;
     float m_volume = 0.0f;
     float m_volumeControl = 0.0f;
     bool m_bMuted = false;

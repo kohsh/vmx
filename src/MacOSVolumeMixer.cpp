@@ -339,6 +339,18 @@ MacOSAudioSession::MacOSAudioSession(
     // and peak metering. Degrades gracefully if TCC permission is denied or
     // the OS does not support process tapping.
     m_processTap = MacOSProcessTap::create(m_processObjectId, targetDeviceId, targetDeviceUid);
+    if (!m_processTap || !m_processTap->isActive())
+    {
+        updateControlCapability(ControlCapability::Unsupported);
+    }
+    else if (m_processTap->isAuthorized())
+    {
+        updateControlCapability(ControlCapability::Full);
+    }
+    else
+    {
+        updateControlCapability(ControlCapability::PendingAuthorization);
+    }
 
     updateVolume(1.0f);
     updateMute(false);
@@ -411,6 +423,10 @@ MacOSAudioSession::changeVolume(float volume)
     if (m_processTap)
     {
         m_processTap->setVolume(clamped);
+        if (m_processTap->isAuthorized())
+        {
+            updateControlCapability(ControlCapability::Full);
+        }
     }
     updateVolume(clamped);
 }
@@ -421,6 +437,10 @@ MacOSAudioSession::changeMute(bool bMuted)
     if (m_processTap)
     {
         m_processTap->setMute(bMuted);
+        if (m_processTap->isAuthorized())
+        {
+            updateControlCapability(ControlCapability::Full);
+        }
     }
     updateMute(bMuted);
 }
@@ -429,6 +449,10 @@ float
 MacOSAudioSession::peakSample()
 {
     const float peak = m_processTap ? m_processTap->consumePeak() : 0.0f;
+    if (m_processTap && m_processTap->isAuthorized())
+    {
+        updateControlCapability(ControlCapability::Full);
+    }
     updatePeakSample(peak);
     return peak;
 }
