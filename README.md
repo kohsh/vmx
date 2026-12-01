@@ -59,7 +59,7 @@ include(FetchContent)
 FetchContent_Declare(
   vmx
   GIT_REPOSITORY https://github.com/kohsh/vmx.git
-  GIT_TAG        main # or a tagged release (e.g. v0.0.2-alpha)
+  GIT_TAG        v0.1.0
 )
 FetchContent_MakeAvailable(vmx)
 
@@ -82,5 +82,6 @@ target_link_libraries(your_target PRIVATE vmx::core)
 ```sh
 cmake -S . -B build -DVMX_BUILD_EXAMPLES=ON -DVMX_BUILD_TESTS=ON
 cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --output-on-failure --parallel
 ```
+Tests are labeled `unit` (GoogleTest suites) and `packaging` (`find_package(vmx)` install smoke test), so you can filter with `ctest --test-dir build -L unit` or `ctest --test-dir build -L packaging`.

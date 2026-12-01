@@ -1,9 +1,32 @@
+include(FetchContent)
+include(GoogleTest)
+
+# --- Fetch GoogleTest ---------------------------------------------------------
+set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+set(BUILD_GMOCK ON CACHE BOOL "" FORCE)
+set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    googletest
+    GIT_REPOSITORY https://github.com/google/googletest.git
+    GIT_TAG        v1.18.0
+)
+FetchContent_MakeAvailable(googletest)
+# ------------------------------------------------------------------------------
+
 add_executable(vmx_tests
-    vmx_tests.cpp
+    TestHelpers.h
+    NotificationDispatcherTest.cpp
+    AudioSessionTest.cpp
+    AudioDeviceTest.cpp
+    VolumeMixerTest.cpp
+    PeriodicWorkThreadTest.cpp
+    AudioDspTest.cpp
 )
 
 target_link_libraries(vmx_tests
     PRIVATE vmx::core
+    PRIVATE GTest::gtest_main
+    PRIVATE GTest::gmock
 )
 
 target_include_directories(vmx_tests
@@ -18,4 +41,26 @@ else()
     target_compile_options(vmx_tests PRIVATE -Wall -Wextra -Wpedantic -Werror -Wshadow)
 endif()
 
-add_test(NAME vmx_unit_tests COMMAND vmx_tests)
+gtest_discover_tests(vmx_tests
+    PROPERTIES
+        LABELS "unit"
+        TIMEOUT 15
+)
+
+if (VMX_INSTALL)
+    add_test(
+        NAME Packaging.FindPackageConsumerSmoke
+        COMMAND ${CMAKE_COMMAND}
+            -DVMX_SOURCE_DIR=${CMAKE_SOURCE_DIR}
+            -DVMX_BINARY_DIR=${CMAKE_BINARY_DIR}
+            -DVMX_BUILD_CONFIG=$<CONFIG>
+            -DVMX_GENERATOR=${CMAKE_GENERATOR}
+            -DVMX_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}
+            -DVMX_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_consumer_smoke.cmake
+    )
+    set_tests_properties(Packaging.FindPackageConsumerSmoke PROPERTIES
+        LABELS "packaging"
+        TIMEOUT 120
+    )
+endif()

@@ -30,14 +30,5 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel
 
-      - name: Run unit tests
-        run: ctest --test-dir build -C Release --output-on-failure
-
-      - name: Verify CMake install
-        run: cmake --install build --config Release --prefix build/install-test
-
-      - name: Test downstream find_package(vmx)
-        run: |
-          cmake -S tests/consumer_smoke -B build/consumer-smoke -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="${{ github.workspace }}/build/install-test"
-          cmake --build build/consumer-smoke --config Release
-          ctest --test-dir build/consumer-smoke -C Release --output-on-failure
+      - name: Run unit & packaging tests
+        run: ctest --test-dir build -C Release --output-on-failure --parallel
