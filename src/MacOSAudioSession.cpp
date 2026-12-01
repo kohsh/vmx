@@ -108,10 +108,26 @@ MacOSAudioSession::MacOSAudioSession(
         ? m_stateCache->lookup(cachePid, m_bundleId)
         : MacOSSessionSettings{};
 
+    updateVolume(initialSettings.volume);
+    updateMute(initialSettings.bMuted);
+    updatePeakSample(0.0f);
+    updateControlCapability(
+        MacOSProcessTap::isProcessAuthorized()
+            ? ControlCapability::Full
+            : ControlCapability::PendingAuthorization
+    );
+
     // Create a TCC-gated CoreAudio process tap for per-session volume, mute,
-    // and peak metering. Degrades gracefully if TCC permission is denied or
-    // the OS does not support process tapping.
-    m_processTap = MacOSProcessTap::create(m_processObjectId, targetDeviceId, targetDeviceUid);
+    // and peak metering. Pass cached volume/mute upfront so authorized taps
+    // start directly in CATapMutedWhenTapped without leaking unattenuated audio.
+    m_processTap = MacOSProcessTap::create(
+        m_processObjectId,
+        targetDeviceId,
+        targetDeviceUid,
+        initialSettings.volume,
+        initialSettings.bMuted,
+        [this]() { onTapAuthorized(); }
+    );
     if (!m_processTap || !m_processTap->isActive())
     {
         logMessage(LogLevel::Info, "MacOSAudioSession",
@@ -121,25 +137,18 @@ MacOSAudioSession::MacOSAudioSession(
     }
     else
     {
-        m_processTap->setVolume(initialSettings.volume);
-        m_processTap->setMute(initialSettings.bMuted);
         if (m_processTap->isAuthorized())
         {
-            m_bLoggedAuthorized.store(true, std::memory_order_relaxed);
-            updateControlCapability(ControlCapability::Full);
+            markAuthorized();
         }
         else
         {
-            updateControlCapability(ControlCapability::PendingAuthorization);
             logMessage(LogLevel::Info, "MacOSAudioSession",
                 "Per-app process tap for session '" + sessionName + "' (" + m_id +
                 ") is awaiting macOS System Audio Recording permission; volume, mute, and peak controls will activate once audio is observed");
         }
     }
 
-    updateVolume(initialSettings.volume);
-    updateMute(initialSettings.bMuted);
-    updatePeakSample(0.0f);
     refreshState();
 
     m_listenerQueue = dispatch_queue_create("com.vmx.macos.session", DISPATCH_QUEUE_SERIAL);
@@ -217,18 +226,34 @@ MacOSAudioSession::~MacOSAudioSession()
 }
 
 void
+MacOSAudioSession::markAuthorized()
+{
+    updateControlCapability(ControlCapability::Full);
+    m_silentActivePolls.store(0, std::memory_order_relaxed);
+    if (!m_bLoggedAuthorized.exchange(true, std::memory_order_relaxed))
+    {
+        logMessage(LogLevel::Info, "MacOSAudioSession",
+            "Per-app process tap authorized for session '" + getName() + "' (" + m_id +
+            "); volume, mute, and peak controls are now active");
+    }
+}
+
+void
+MacOSAudioSession::onTapAuthorized()
+{
+    if (m_bDestroyed.load(std::memory_order_acquire))
+    {
+        return;
+    }
+    markAuthorized();
+}
+
+void
 MacOSAudioSession::handleAuthorizationState()
 {
     if (m_processTap && m_processTap->isAuthorized())
     {
-        updateControlCapability(ControlCapability::Full);
-        m_silentActivePolls.store(0, std::memory_order_relaxed);
-        if (!m_bLoggedAuthorized.exchange(true, std::memory_order_relaxed))
-        {
-            logMessage(LogLevel::Info, "MacOSAudioSession",
-                "Per-app process tap authorized for session '" + getName() + "' (" + m_id +
-                "); volume, mute, and peak controls are now active");
-        }
+        markAuthorized();
     }
 }
 

@@ -6,6 +6,7 @@
 /* ==== Standard Library Includes ========================================== */
 #include <exception>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -371,9 +372,15 @@ MacOSVolumeMixer::refreshProcesses()
         kAudioObjectPropertyScopeGlobal
     );
 
+    const std::optional<AudioDeviceID> defaultDeviceId = macos::getPropertyData<AudioDeviceID>(
+        kAudioObjectSystemObject,
+        kAudioHardwarePropertyDefaultOutputDevice,
+        kAudioObjectPropertyScopeGlobal
+    );
+
     const pid_t selfPid = getpid();
     std::set<AudioObjectID> currentProcessSet;
-    std::map<AudioDeviceID, std::set<AudioObjectID>> deviceToProcesses;
+    std::map<AudioObjectID, std::set<AudioDeviceID>> currentProcessDevices;
 
     for (AudioObjectID procId : processObjectIds)
     {
@@ -395,15 +402,17 @@ MacOSVolumeMixer::refreshProcesses()
             kAudioObjectPropertyScopeOutput
         );
 
+        auto &procDevices = currentProcessDevices[procId];
         for (AudioDeviceID devId : outputDevices)
         {
-            deviceToProcesses[devId].insert(procId);
+            procDevices.insert(devId);
         }
     }
 
     std::vector<AudioObjectID> removedProcesses;
     std::vector<AudioObjectID> addedProcesses;
     std::vector<std::pair<AudioDeviceID, std::shared_ptr<MacOSAudioDevice>>> devicesSnapshot;
+    std::map<AudioDeviceID, std::set<AudioObjectID>> deviceToProcesses;
     {
         LOCK_GUARD(m_mutex);
 
@@ -429,11 +438,24 @@ MacOSVolumeMixer::refreshProcesses()
             }
         }
 
+        std::set<AudioDeviceID> knownDeviceIds;
         devicesSnapshot.reserve(m_devicesByAudioId.size());
         for (const auto &entry : m_devicesByAudioId)
         {
+            knownDeviceIds.insert(entry.first);
             devicesSnapshot.emplace_back(entry.first, entry.second);
         }
+
+        const std::optional<AudioDeviceID> validDefaultDevice =
+            (defaultDeviceId.has_value() && *defaultDeviceId != kAudioObjectUnknown)
+                ? defaultDeviceId
+                : std::nullopt;
+        deviceToProcesses = m_processDeviceTracker.resolve(
+            currentProcessSet,
+            currentProcessDevices,
+            knownDeviceIds,
+            validDefaultDevice
+        );
     }
 
     // Sync device sessions (which may create/destroy process taps) outside m_mutex
@@ -521,7 +543,7 @@ MacOSVolumeMixer::onSystemPropertyChanged(
         refreshDefaultDevice();
     }
 
-    if (bProcessesChanged)
+    if (bProcessesChanged || bDefaultChanged)
     {
         refreshProcesses();
     }

@@ -138,6 +138,7 @@ void
 MacOSAudioDevice::syncSessions(const std::set<AudioObjectID> &activeProcessObjectIds)
 {
     std::vector<std::shared_ptr<MacOSAudioSession>> removedSessions;
+    std::vector<std::shared_ptr<MacOSAudioSession>> retainedSessions;
     std::vector<std::string> removedSessionIds;
     std::vector<AudioObjectID> toCreate;
 
@@ -155,6 +156,7 @@ MacOSAudioDevice::syncSessions(const std::set<AudioObjectID> &activeProcessObjec
             }
             else
             {
+                retainedSessions.push_back(it->second);
                 ++it;
             }
         }
@@ -167,6 +169,11 @@ MacOSAudioDevice::syncSessions(const std::set<AudioObjectID> &activeProcessObjec
                 toCreate.push_back(procId);
             }
         }
+    }
+
+    for (const auto &session : retainedSessions)
+    {
+        session->refreshState();
     }
 
     for (const auto &sessionId : removedSessionIds)

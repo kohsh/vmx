@@ -4,6 +4,7 @@
 #include "MacOSAudioDevice.h"
 #include "MacOSCoreAudioUtils.h"
 #include "PeriodicWorkThread.h"
+#include "ProcessDeviceTracker.h"
 #include <vmx/VolumeMixer.h>
 
 /* ==== Standard Library Includes ========================================== */
@@ -50,6 +51,7 @@ private: /* Members */
     AudioObjectPropertyListenerBlock m_processListenerBlock = nullptr;
     std::vector<AudioObjectPropertyAddress> m_registeredSystemListeners;
     std::set<AudioObjectID> m_trackedProcessObjects;
+    ProcessDeviceTracker<AudioObjectID, AudioDeviceID> m_processDeviceTracker;
     std::shared_ptr<MacOSSessionStateCache> m_sessionStateCache;
     std::map<AudioDeviceID, std::shared_ptr<MacOSAudioDevice>> m_devicesByAudioId;
     PeriodicWorkThread m_peakSamplingThread;

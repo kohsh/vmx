@@ -22,6 +22,11 @@ namespace vmx
 namespace
 {
 
+// macOS System Audio Recording TCC authorization is granted per host process,
+// not per tapped application. Once any tap observes non-zero audio, subsequent
+// taps can start directly in CATapMutedWhenTapped mode without a passive phase.
+std::atomic<bool> g_bProcessAudioCaptureAuthorized{false};
+
 bool isFloat32LinearPcm(const AudioStreamBasicDescription &asbd) noexcept
 {
     return asbd.mFormatID == kAudioFormatLinearPCM &&
@@ -229,19 +234,42 @@ bool isDeviceAlive(AudioDeviceID deviceId)
 struct MacOSProcessTap::RecoveryState
 {
     dispatch_queue_t queue = nullptr;
+    dispatch_source_t authWakeupSource = nullptr;
+    __unsafe_unretained dispatch_source_t authWakeupSourceRt = nullptr;
     AudioObjectPropertyListenerBlock listenerBlock = nil;
+    id tapDescription = nil;
     std::vector<AudioObjectPropertyAddress> targetAddresses;
     std::vector<AudioObjectPropertyAddress> aggregateAddresses;
 };
 
+bool
+MacOSProcessTap::isProcessAuthorized()
+{
+    return g_bProcessAudioCaptureAuthorized.load(std::memory_order_acquire);
+}
+
+bool
+MacOSProcessTap::isAuthorized() const
+{
+    return m_bAudioObserved.load(std::memory_order_acquire) ||
+           g_bProcessAudioCaptureAuthorized.load(std::memory_order_acquire);
+}
+
 MacOSProcessTap::MacOSProcessTap(
     AudioObjectID processObjectId,
     AudioDeviceID targetDeviceId,
-    std::string targetDeviceUid
+    std::string targetDeviceUid,
+    float initialVolume,
+    bool bInitialMuted,
+    std::function<void()> onAuthorized
 )
   : m_processObjectId(processObjectId),
     m_targetDeviceId(targetDeviceId),
     m_targetDeviceUid(std::move(targetDeviceUid)),
+    m_bAudioObserved(g_bProcessAudioCaptureAuthorized.load(std::memory_order_acquire)),
+    m_targetVolume(std::clamp(initialVolume, 0.0f, 1.0f)),
+    m_bMuted(bInitialMuted),
+    m_onAuthorized(std::move(onAuthorized)),
     m_recovery(std::make_unique<RecoveryState>())
 {
     m_recovery->queue = dispatch_queue_create("com.vmx.macos.tap-recovery", DISPATCH_QUEUE_SERIAL);
@@ -270,27 +298,93 @@ MacOSProcessTap::MacOSProcessTap(
                 std::to_string(m_processObjectId));
         }
     };
+
+    m_recovery->authWakeupSource = dispatch_source_create(
+        DISPATCH_SOURCE_TYPE_DATA_OR, 0, 0, m_recovery->queue);
+    if (m_recovery->authWakeupSource != nullptr)
+    {
+        m_recovery->authWakeupSourceRt = m_recovery->authWakeupSource;
+        dispatch_source_set_event_handler(m_recovery->authWakeupSource, ^{
+            if (m_bDestroyed.load(std::memory_order_acquire))
+            {
+                return;
+            }
+            try
+            {
+                handleAuthorizationObserved();
+            }
+            catch (const std::exception &e)
+            {
+                logMessage(LogLevel::Info, "MacOSProcessTap",
+                    "Unexpected exception in authorization handler for process " +
+                    std::to_string(m_processObjectId) + ": " + e.what());
+            }
+            catch (...)
+            {
+                logMessage(LogLevel::Info, "MacOSProcessTap",
+                    "Unexpected unknown exception in authorization handler for process " +
+                    std::to_string(m_processObjectId));
+            }
+        });
+        dispatch_resume(m_recovery->authWakeupSource);
+    }
 }
 
 std::unique_ptr<MacOSProcessTap>
 MacOSProcessTap::create(
     AudioObjectID processObjectId,
     AudioDeviceID targetDeviceId,
-    const std::string &targetDeviceUid
+    const std::string &targetDeviceUid,
+    float initialVolume,
+    bool bInitialMuted,
+    std::function<void()> onAuthorized
 )
 {
     auto tap = std::unique_ptr<MacOSProcessTap>(
-        new MacOSProcessTap(processObjectId, targetDeviceId, targetDeviceUid)
+        new MacOSProcessTap(
+            processObjectId,
+            targetDeviceId,
+            targetDeviceUid,
+            initialVolume,
+            bInitialMuted,
+            std::move(onAuthorized)
+        )
     );
     {
         std::lock_guard<std::mutex> lock(tap->m_lifecycleMutex);
-        // Start in CATapUnmuted passive monitoring mode so the tapped application
-        // is never silenced if macOS TCC audio capture permission has not been
-        // granted yet. Once non-zero audio is observed from the tap, volume/mute
-        // changes will seamlessly switch the tap to CATapMutedWhenTapped.
-        if (!tap->startLocked(/*bMuteWhenTapped=*/false))
+        // If TCC authorization has already been confirmed for this process,
+        // launch directly in CATapMutedWhenTapped mode at all volumes (0-100%)
+        // so unattenuated audio never leaks and 99%<->100% transitions stay seamless.
+        const bool wantInterception = tap->isAuthorized();
+        bool bStarted = false;
+        if (wantInterception)
         {
-            return nullptr;
+            tap->m_bPassthroughActive.store(true, std::memory_order_release);
+            if (tap->startLocked(/*bMuteWhenTapped=*/true))
+            {
+                tap->m_bInterceptionEnabled = true;
+                bStarted = true;
+            }
+            else
+            {
+                logMessage(LogLevel::Info, "MacOSProcessTap",
+                    "Failed to start process tap in interception mode for process " +
+                    std::to_string(processObjectId) + "; falling back to passive monitoring");
+                tap->m_bPassthroughActive.store(false, std::memory_order_release);
+                tap->m_bInterceptionEnabled = false;
+            }
+        }
+
+        if (!bStarted)
+        {
+            // Start in CATapUnmuted passive monitoring mode so the tapped application
+            // is never silenced if macOS TCC audio capture permission has not been
+            // granted yet. Once non-zero audio is observed from the tap, it will
+            // immediately switch to CATapMutedWhenTapped and remain there.
+            if (!tap->startLocked(/*bMuteWhenTapped=*/false))
+            {
+                return nullptr;
+            }
         }
     }
     tap->registerTargetListeners();
@@ -301,6 +395,11 @@ MacOSProcessTap::~MacOSProcessTap()
 {
     m_bDestroyed.store(true, std::memory_order_release);
     unregisterTargetListeners();
+
+    if (m_recovery && m_recovery->authWakeupSource != nullptr)
+    {
+        dispatch_source_cancel(m_recovery->authWakeupSource);
+    }
 
     if (m_recovery && m_recovery->queue != nullptr)
     {
@@ -440,17 +539,13 @@ MacOSProcessTap::handleDeviceConfigurationChange()
     }
 
     logMessage(LogLevel::Debug, "MacOSProcessTap", "Restarting process tap after device configuration change for process " + std::to_string(m_processObjectId));
-    const bool wantInterception =
-        m_bAudioObserved.load(std::memory_order_relaxed) && needsInterception();
+    const bool wantInterception = isAuthorized();
 
     stopLocked();
 
     if (wantInterception)
     {
-        m_currentGain = m_bMuted.load(std::memory_order_relaxed)
-            ? 0.0f
-            : m_targetVolume.load(std::memory_order_relaxed);
-        m_bPassthroughActive.store(true, std::memory_order_relaxed);
+        m_bPassthroughActive.store(true, std::memory_order_release);
         if (startLocked(/*bMuteWhenTapped=*/true))
         {
             m_bInterceptionEnabled = true;
@@ -459,13 +554,12 @@ MacOSProcessTap::handleDeviceConfigurationChange()
         logMessage(LogLevel::Info, "MacOSProcessTap",
             "Failed to restart process tap in interception mode for process " +
             std::to_string(m_processObjectId) + "; falling back to passive monitoring");
-        m_bPassthroughActive.store(false, std::memory_order_relaxed);
+        m_bPassthroughActive.store(false, std::memory_order_release);
         m_bInterceptionEnabled = false;
     }
     else
     {
-        m_currentGain = 1.0f;
-        m_bPassthroughActive.store(false, std::memory_order_relaxed);
+        m_bPassthroughActive.store(false, std::memory_order_release);
         m_bInterceptionEnabled = false;
     }
 
@@ -474,6 +568,27 @@ MacOSProcessTap::handleDeviceConfigurationChange()
         logMessage(LogLevel::Info, "MacOSProcessTap",
             "Failed to restart process tap in passive mode after device change for process " +
             std::to_string(m_processObjectId) + "; per-app tap is now inactive");
+    }
+}
+
+void
+MacOSProcessTap::handleAuthorizationObserved()
+{
+    updateInterceptionMode();
+    if (m_onAuthorized)
+    {
+        m_onAuthorized();
+    }
+}
+
+void
+MacOSProcessTap::markAudioObserved() noexcept
+{
+    const bool wasTapObserved = m_bAudioObserved.exchange(true, std::memory_order_acq_rel);
+    g_bProcessAudioCaptureAuthorized.store(true, std::memory_order_release);
+    if (!wasTapObserved && m_recovery && m_recovery->authWakeupSourceRt != nullptr)
+    {
+        dispatch_source_merge_data(m_recovery->authWakeupSourceRt, 1);
     }
 }
 
@@ -499,71 +614,103 @@ MacOSProcessTap::consumePeak()
 }
 
 bool
-MacOSProcessTap::needsInterception() const
+MacOSProcessTap::setTapMuteBehaviorLocked(bool bMuteWhenTapped)
 {
-    return m_bMuted.load(std::memory_order_relaxed) ||
-           m_targetVolume.load(std::memory_order_relaxed) < 0.999f;
+    if (@available(macOS 14.2, *))
+    {
+        if (m_tapId == kAudioObjectUnknown || !m_recovery || m_recovery->tapDescription == nil)
+        {
+            return false;
+        }
+
+        @autoreleasepool
+        {
+            const AudioObjectPropertyAddress descAddr = {
+                kAudioTapPropertyDescription,
+                kAudioObjectPropertyScopeGlobal,
+                kAudioObjectPropertyElementMain
+            };
+            Boolean settable = false;
+            if (!AudioObjectHasProperty(m_tapId, &descAddr) ||
+                AudioObjectIsPropertySettable(m_tapId, &descAddr, &settable) != noErr ||
+                !settable)
+            {
+                return false;
+            }
+
+            CATapDescription *updatedDesc = static_cast<CATapDescription*>(m_recovery->tapDescription);
+            const CATapMuteBehavior previousBehavior = updatedDesc.muteBehavior;
+            updatedDesc.muteBehavior = bMuteWhenTapped ? CATapMutedWhenTapped : CATapUnmuted;
+
+            CFTypeRef descRef = (__bridge CFTypeRef)updatedDesc;
+            const OSStatus status = AudioObjectSetPropertyData(
+                m_tapId,
+                &descAddr,
+                0,
+                nullptr,
+                sizeof(descRef),
+                &descRef
+            );
+            if (status != noErr)
+            {
+                updatedDesc.muteBehavior = previousBehavior;
+                logMessage(LogLevel::Debug, "MacOSProcessTap",
+                    "In-place kAudioTapPropertyDescription update failed for process " +
+                    std::to_string(m_processObjectId) + " with OSStatus " + std::to_string(status) +
+                    "; falling back to tap restart");
+                return false;
+            }
+            return true;
+        }
+    }
+
+    (void)bMuteWhenTapped;
+    return false;
 }
 
 void
 MacOSProcessTap::updateInterceptionMode()
 {
-    const bool wantInterception =
-        m_bAudioObserved.load(std::memory_order_relaxed) && needsInterception();
-    if (wantInterception == m_bPassthroughActive.load(std::memory_order_relaxed))
+    // Once TCC authorization is confirmed, stay permanently in
+    // CATapMutedWhenTapped across all volumes (including 100%) so volume
+    // changes ramp smoothly without audio path handoff dropouts or clicks.
+    if (!isAuthorized() || m_bPassthroughActive.load(std::memory_order_acquire))
     {
         return;
     }
 
     std::lock_guard<std::mutex> lock(m_lifecycleMutex);
-    if (!m_bStarted)
+    if (!m_bStarted || m_bInterceptionEnabled || !isAuthorized())
     {
         return;
     }
 
-    const bool wantInterceptionLocked =
-        m_bAudioObserved.load(std::memory_order_relaxed) && needsInterception();
-    if (wantInterceptionLocked == m_bInterceptionEnabled)
+    // Prefer updating kAudioTapPropertyDescription in-place so the
+    // aggregate device and IOProc stay running without an unmuted gap.
+    if (setTapMuteBehaviorLocked(/*bMuteWhenTapped=*/true))
     {
+        m_bPassthroughActive.store(true, std::memory_order_release);
+        m_bInterceptionEnabled = true;
         return;
     }
 
     stopLocked();
+    m_bPassthroughActive.store(true, std::memory_order_release);
 
-    if (wantInterceptionLocked)
+    if (startLocked(/*bMuteWhenTapped=*/true))
     {
-        m_currentGain = m_bMuted.load(std::memory_order_relaxed)
-            ? 0.0f
-            : m_targetVolume.load(std::memory_order_relaxed);
-        m_bPassthroughActive.store(true, std::memory_order_relaxed);
-
-        if (startLocked(/*bMuteWhenTapped=*/true))
-        {
-            m_bInterceptionEnabled = true;
-        }
-        else
-        {
-            logMessage(LogLevel::Info, "MacOSProcessTap",
-                "Failed to switch process tap to interception mode for process " +
-                std::to_string(m_processObjectId) + "; falling back to passive monitoring (volume/mute changes will not affect audio)");
-            m_bPassthroughActive.store(false, std::memory_order_relaxed);
-            if (!startLocked(/*bMuteWhenTapped=*/false))
-            {
-                logMessage(LogLevel::Info, "MacOSProcessTap",
-                    "Failed to restore passive process tap for process " +
-                    std::to_string(m_processObjectId) + "; per-app tap is now inactive");
-            }
-        }
+        m_bInterceptionEnabled = true;
     }
     else
     {
-        m_currentGain = 1.0f;
-        m_bPassthroughActive.store(false, std::memory_order_relaxed);
-        m_bInterceptionEnabled = false;
+        logMessage(LogLevel::Info, "MacOSProcessTap",
+            "Failed to switch process tap to interception mode for process " +
+            std::to_string(m_processObjectId) + "; falling back to passive monitoring (volume/mute changes will not affect audio)");
+        m_bPassthroughActive.store(false, std::memory_order_release);
         if (!startLocked(/*bMuteWhenTapped=*/false))
         {
             logMessage(LogLevel::Info, "MacOSProcessTap",
-                "Failed to restart process tap in passive mode for process " +
+                "Failed to restore passive process tap for process " +
                 std::to_string(m_processObjectId) + "; per-app tap is now inactive");
         }
     }
@@ -619,6 +766,10 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
                 return false;
             }
             m_tapId = createdTapId;
+            if (m_recovery)
+            {
+                m_recovery->tapDescription = tapDescription;
+            }
 
             AudioStreamBasicDescription tapAsbd{};
             if (getStreamFormat(m_tapId, kAudioTapPropertyFormat, kAudioObjectPropertyScopeGlobal, tapAsbd) &&
@@ -707,6 +858,11 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
                 return false;
             }
 
+            m_bWasPassthroughActive = false;
+            m_currentGain = m_bMuted.load(std::memory_order_relaxed)
+                ? 0.0f
+                : m_targetVolume.load(std::memory_order_relaxed);
+
             status = AudioDeviceStart(m_aggregateDeviceId, m_ioProcId);
             if (status != noErr)
             {
@@ -759,6 +915,11 @@ MacOSProcessTap::stopLocked()
         }
         m_tapId = kAudioObjectUnknown;
     }
+
+    if (m_recovery)
+    {
+        m_recovery->tapDescription = nil;
+    }
 }
 
 OSStatus
@@ -782,12 +943,13 @@ MacOSProcessTap::processAudio(
     // In passive CATapUnmuted mode, only measure peak levels and verify that
     // non-zero audio is arriving (confirming TCC authorization); leave
     // outOutputData silent so the tapped app is neither silenced nor doubled.
-    if (!m_bPassthroughActive.load(std::memory_order_relaxed))
+    if (!m_bPassthroughActive.load(std::memory_order_acquire))
     {
+        m_bWasPassthroughActive = false;
         const float rawPeak = dsp::measurePeak(inView);
         if (rawPeak > 0.0f)
         {
-            m_bAudioObserved.store(true, std::memory_order_relaxed);
+            markAudioObserved();
             updateAtomicMax(m_peakAccumulator, rawPeak);
         }
         return noErr;
@@ -802,6 +964,11 @@ MacOSProcessTap::processAudio(
     const float targetGain = m_bMuted.load(std::memory_order_relaxed)
         ? 0.0f
         : m_targetVolume.load(std::memory_order_relaxed);
+    if (!m_bWasPassthroughActive)
+    {
+        m_currentGain = targetGain;
+        m_bWasPassthroughActive = true;
+    }
     const float blockPeak = dsp::applyRampedGain(inView, outView, m_currentGain, targetGain);
 
     if (blockPeak > 0.0f)

@@ -2,6 +2,7 @@
 
 /* ==== Standard Library Includes ========================================== */
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -18,7 +19,10 @@ public: /* Factory */
     static std::unique_ptr<MacOSProcessTap> create(
         AudioObjectID processObjectId,
         AudioDeviceID targetDeviceId,
-        const std::string &targetDeviceUid
+        const std::string &targetDeviceUid,
+        float initialVolume = 1.0f,
+        bool bInitialMuted = false,
+        std::function<void()> onAuthorized = nullptr
     );
 
 public: /* Methods */
@@ -30,7 +34,8 @@ public: /* Methods */
     void setMute(bool bMuted);
     float consumePeak();
     bool isActive() const { return m_bStarted; }
-    bool isAuthorized() const { return m_bAudioObserved.load(std::memory_order_relaxed); }
+    bool isAuthorized() const;
+    static bool isProcessAuthorized();
     static constexpr const char* kAggregateUidPrefix = "com.vmx.tap-aggregate.";
 
 private: /* Methods */
@@ -39,16 +44,21 @@ private: /* Methods */
     MacOSProcessTap(
         AudioObjectID processObjectId,
         AudioDeviceID targetDeviceId,
-        std::string targetDeviceUid
+        std::string targetDeviceUid,
+        float initialVolume,
+        bool bInitialMuted,
+        std::function<void()> onAuthorized
     );
     bool startLocked(bool bMuteWhenTapped);
     void stopLocked();
+    bool setTapMuteBehaviorLocked(bool bMuteWhenTapped);
     void registerTargetListeners();
     void unregisterTargetListeners();
     void registerAggregateListenersLocked();
     void unregisterAggregateListenersLocked();
     void handleDeviceConfigurationChange();
-    bool needsInterception() const;
+    void handleAuthorizationObserved();
+    void markAudioObserved() noexcept;
     void updateInterceptionMode();
 
     OSStatus processAudio(
@@ -85,10 +95,12 @@ private: /* Members */
     std::atomic<float> m_targetVolume{1.0f};
     std::atomic<bool> m_bMuted{false};
     std::atomic<float> m_peakAccumulator{0.0f};
+    std::function<void()> m_onAuthorized;
     std::unique_ptr<RecoveryState> m_recovery;
 
     // Accessed exclusively on CoreAudio's real-time IO thread (or while stopped)
     float m_currentGain = 1.0f;
+    bool m_bWasPassthroughActive = false;
 };
 
 } // namespace vmx

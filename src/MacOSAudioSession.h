@@ -31,6 +31,7 @@ public: /* Methods */
     std::string getId() const { return m_id; }
     AudioObjectID getObjectId() const { return m_processObjectId; }
     float peakSample();
+    void refreshState();
 
 public: /* Virtual Methods */
     virtual ~MacOSAudioSession();
@@ -38,8 +39,9 @@ public: /* Virtual Methods */
     virtual bool changeMute(bool bMuted) override;
 
 private: /* Methods */
-    void refreshState();
+    void markAuthorized();
     void handleAuthorizationState();
+    void onTapAuthorized();
     void onPropertyChanged(UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses);
 
 private: /* Members */
