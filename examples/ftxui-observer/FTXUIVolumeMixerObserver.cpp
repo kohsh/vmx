@@ -12,7 +12,8 @@
 FTXUIVolumeMixerObserver::FTXUIVolumeMixerObserver(ftxui::ScreenInteractive &screen)
   : m_uiThreadId(std::this_thread::get_id()),
     m_bCanUpdateScreen(false),
-    m_screen(screen)
+    m_screen(screen),
+    m_logPanel([this]() { updateScreen(); })
 {
     m_menu = ftxui::Container::Horizontal({}, &m_menuSelection);
     m_tabs = ftxui::Container::Tab({}, &m_menuSelection);
@@ -31,13 +32,24 @@ FTXUIVolumeMixerObserver::FTXUIVolumeMixerObserver(ftxui::ScreenInteractive &scr
             pending.pop();
         }
 
-        return ftxui::yframe(ftxui::vbox(
+        return ftxui::vbox(
             {
                 ftxui::text("VolumeMixer") | ftxui::hcenter | ftxui::bold | ftxui::color(ftxui::Color::Blue),
                 ftxui::separatorHeavy(),
-                m_component->Render()
-            }));
+                m_component->Render() | ftxui::yframe | ftxui::flex,
+                m_logPanel.render()
+            });
     });
+}
+
+void
+FTXUIVolumeMixerObserver::appendLog(
+    vmx::LogLevel level,
+    const std::string &component,
+    const std::string &message
+)
+{
+    m_logPanel.append(level, component, message);
 }
 
 FTXUIVolumeMixerObserver::~FTXUIVolumeMixerObserver()

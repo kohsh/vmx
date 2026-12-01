@@ -31,6 +31,22 @@ throwableMain
 
     auto screen = ftxui::ScreenInteractive::Fullscreen();
     auto obs = std::make_shared<FTXUIVolumeMixerObserver>(screen);
+
+    struct ScopedLogHandler
+    {
+        ~ScopedLogHandler() { vmx::setLogHandler(nullptr); }
+    } logGuard;
+
+    std::weak_ptr<FTXUIVolumeMixerObserver> weakObs = obs;
+    vmx::setLogHandler([weakObs](vmx::LogLevel level, const std::string &component, const std::string &message)
+    {
+        if (auto s = weakObs.lock())
+        {
+            s->appendLog(level, component, message);
+        }
+    });
+    vmx::logMessage(vmx::LogLevel::Info, "ftxui-observer", "Starting VolumeMixer observer");
+
     auto mixer = vmx::createVolumeMixer();
     mixer->addObserver(obs, true);
     mixer->setPeakSamplingPeriod(std::chrono::milliseconds(peakSamplingPeriodMillis));

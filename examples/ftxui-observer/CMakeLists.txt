@@ -45,6 +45,8 @@ FetchContent_MakeAvailable(fmt)
 add_executable(vmx_example_ftxui_observer
 	main.cpp
 	FTXUIHelpers.h
+	FTXUILogPanel.cpp
+	FTXUILogPanel.h
 	FTXUIAudioSessionObserver.cpp
 	FTXUIAudioSessionObserver.h
 	FTXUIAudioDeviceObserver.cpp

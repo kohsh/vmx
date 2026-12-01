@@ -2,6 +2,7 @@
 
 /* ==== Application Includes =============================================== */
 #include "FTXUIAudioDeviceObserver.h"
+#include "FTXUILogPanel.h"
 
 /* ==== VMX Includes ======================================================= */
 #include <vmx/VolumeMixer.h>
@@ -26,6 +27,7 @@ class FTXUIVolumeMixerObserver : public vmx::VolumeMixer::Observer,
 public: /* Methods */
     FTXUIVolumeMixerObserver(ftxui::ScreenInteractive &screen);
     ftxui::Component getRenderer() { return m_renderer; }
+    void appendLog(vmx::LogLevel level, const std::string &component, const std::string &message);
 
 public: /* Virtual Methods */
     virtual ~FTXUIVolumeMixerObserver();
@@ -48,5 +50,6 @@ private:
     ftxui::Component m_component;
     ftxui::Component m_tabs;
     ftxui::Component m_renderer;
+    FTXUILogPanel m_logPanel;
     std::map<std::string, std::shared_ptr<FTXUIAudioDeviceObserver>> m_audioDeviceObservers;
 };
