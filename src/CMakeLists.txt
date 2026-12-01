@@ -13,6 +13,7 @@ add_library(vmx_core
     VolumeMixer.cpp
     AudioDsp.h
     PeriodicWorkThread.h
+    SessionStateCache.h
     ${include_dir}/vmx/AudioDevice.h
     ${include_dir}/vmx/AudioSession.h
     ${include_dir}/vmx/VolumeMixer.h

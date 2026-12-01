@@ -96,8 +96,9 @@ MacOSAudioSession::MacOSAudioSession(
     updateName(name.empty() ? m_id : name);
     updateIconPath(appPath);
 
+    const uint32_t cachePid = m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u;
     const MacOSSessionSettings initialSettings = m_stateCache
-        ? m_stateCache->lookup(m_pid, m_bundleId)
+        ? m_stateCache->lookup(cachePid, m_bundleId)
         : MacOSSessionSettings{};
 
     // Create a TCC-gated CoreAudio process tap for per-session volume, mute,
@@ -192,7 +193,7 @@ MacOSAudioSession::changeVolume(float volume)
     const float clamped = std::clamp(volume, 0.0f, 1.0f);
     if (m_stateCache)
     {
-        m_stateCache->updateVolume(m_pid, m_bundleId, clamped);
+        m_stateCache->updateVolume(m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u, m_bundleId, clamped);
     }
     if (m_processTap)
     {
@@ -210,7 +211,7 @@ MacOSAudioSession::changeMute(bool bMuted)
 {
     if (m_stateCache)
     {
-        m_stateCache->updateMute(m_pid, m_bundleId, bMuted);
+        m_stateCache->updateMute(m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u, m_bundleId, bMuted);
     }
     if (m_processTap)
     {

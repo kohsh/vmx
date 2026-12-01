@@ -1,9 +1,10 @@
 #pragma once
 
+/* ==== Application Includes =============================================== */
+#include "SessionStateCache.h"
+
 /* ==== Standard Library Includes ========================================== */
 #include <cstring>
-#include <map>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -16,68 +17,8 @@
 namespace vmx
 {
 
-struct MacOSSessionSettings
-{
-    float volume = 1.0f;
-    bool bMuted = false;
-};
-
-class MacOSSessionStateCache
-{
-public:
-    MacOSSessionSettings lookup(pid_t pid, const std::string &bundleId) const
-    {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        if (pid > 0)
-        {
-            auto it = m_byPid.find(pid);
-            if (it != m_byPid.end())
-            {
-                return it->second;
-            }
-        }
-        if (!bundleId.empty())
-        {
-            auto it = m_byBundleId.find(bundleId);
-            if (it != m_byBundleId.end())
-            {
-                return it->second;
-            }
-        }
-        return {};
-    }
-
-    void updateVolume(pid_t pid, const std::string &bundleId, float volume)
-    {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        if (pid > 0)
-        {
-            m_byPid[pid].volume = volume;
-        }
-        if (!bundleId.empty())
-        {
-            m_byBundleId[bundleId].volume = volume;
-        }
-    }
-
-    void updateMute(pid_t pid, const std::string &bundleId, bool bMuted)
-    {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        if (pid > 0)
-        {
-            m_byPid[pid].bMuted = bMuted;
-        }
-        if (!bundleId.empty())
-        {
-            m_byBundleId[bundleId].bMuted = bMuted;
-        }
-    }
-
-private:
-    mutable std::mutex m_mutex;
-    std::map<pid_t, MacOSSessionSettings> m_byPid;
-    std::map<std::string, MacOSSessionSettings> m_byBundleId;
-};
+using MacOSSessionSettings = SessionSettings;
+using MacOSSessionStateCache = SessionStateCache;
 
 namespace macos
 {
