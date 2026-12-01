@@ -13,13 +13,15 @@
 #include <ftxui/component/screen_interactive.hpp>
 
 /* ==== Classes ============================================================ */
-class FTXUIAudioSessionObserver : public vmx::AudioSession::Observer
+class FTXUIAudioSessionObserver : public vmx::AudioSession::Observer,
+                                  public std::enable_shared_from_this<FTXUIAudioSessionObserver>
 {
 public: /* Methods */
     FTXUIAudioSessionObserver(
         const std::string &sessionId,
         std::weak_ptr<vmx::AudioSession> pAudioSession,
-        std::function<void(void)> updateScreenFunc
+        std::function<void(void)> updateScreenFunc,
+        std::function<void(std::function<void(void)>)> runOnUiThreadFunc
     );
     ftxui::Component getRenderer() { return m_renderer; }
 
@@ -36,6 +38,7 @@ public: /* Virtual Methods */
 private:
     std::recursive_mutex m_mutex;
     std::function<void(void)> m_updateScreenFunc;
+    std::function<void(std::function<void(void)>)> m_runOnUiThreadFunc;
     ftxui::Component m_component;
     ftxui::Component m_renderer;
     ftxui::Component m_volumeSlider;

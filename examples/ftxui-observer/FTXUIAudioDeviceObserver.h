@@ -30,7 +30,11 @@ public: /* Methods */
     );
     ftxui::Component getRenderer() { return m_renderer; }
     ftxui::Component getMenuEntry() { return m_menuEntry; }
-    bool isDefaultDevice() const { return m_bIsDefaultDevice; }
+    bool isDefaultDevice() const
+    {
+        const std::lock_guard<std::recursive_mutex> lock(m_mutex);
+        return m_bIsDefaultDevice;
+    }
 
 public: /* Virtual Methods */
     virtual ~FTXUIAudioDeviceObserver();
@@ -45,7 +49,7 @@ public: /* Virtual Methods */
     virtual void onAudioSessionRemoved(const std::string &audioSessionId) override;
 
 private:
-    std::recursive_mutex m_mutex;
+    mutable std::recursive_mutex m_mutex;
     std::function<void(void)> m_updateScreenFunc;
     std::function<void(std::function<void(void)>)> m_runOnUiThreadFunc;
     std::function<void(void)> m_onBecameDefaultFunc;

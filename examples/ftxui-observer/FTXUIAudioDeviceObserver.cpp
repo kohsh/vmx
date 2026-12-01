@@ -154,26 +154,21 @@ void FTXUIAudioDeviceObserver::onVolumeChange
     float volume
 )
 {
-    bool bUpdateScreen;
+    auto weakSelf = weak_from_this();
+    m_runOnUiThreadFunc([weakSelf, volume]()
     {
-        LOCK_GUARD(m_mutex);
-        m_volume = volume;
-        if (ftxuiPercent(m_volumeControl) != ftxuiPercent(m_volume))
+        auto self = weakSelf.lock();
+        if (!self)
+        {
+            return;
+        }
+        self->m_volume = volume;
+        if (ftxuiPercent(self->m_volumeControl) != ftxuiPercent(self->m_volume))
         {
             // Indicates that volume change did not come from TUI so we must update it
-            m_volumeControl = m_volume;
-            bUpdateScreen = true;
+            self->m_volumeControl = self->m_volume;
         }
-        else
-        {
-            // TUI state already reflects updated volume, no need to update
-            bUpdateScreen = false;
-        }
-    }
-    if (bUpdateScreen)
-    {
-        m_updateScreenFunc();
-    }
+    });
 }
 
 void FTXUIAudioDeviceObserver::onMuteChange
@@ -181,11 +176,16 @@ void FTXUIAudioDeviceObserver::onMuteChange
     bool bMuted
 )
 {
+    auto weakSelf = weak_from_this();
+    m_runOnUiThreadFunc([weakSelf, bMuted]()
     {
-        LOCK_GUARD(m_mutex);
-        m_bMuted = bMuted;
-    }
-    m_updateScreenFunc();
+        auto self = weakSelf.lock();
+        if (!self)
+        {
+            return;
+        }
+        self->m_bMuted = bMuted;
+    });
 }
 
 void FTXUIAudioDeviceObserver::onPeakSample
@@ -217,7 +217,12 @@ void FTXUIAudioDeviceObserver::onAudioSessionAdded
 
         if (auto ptr = pAudioSession.lock())
         {
-            auto pObserver = std::make_shared<FTXUIAudioSessionObserver>(audioSessionId, pAudioSession, self->m_updateScreenFunc);
+            auto pObserver = std::make_shared<FTXUIAudioSessionObserver>(
+                audioSessionId,
+                pAudioSession,
+                self->m_updateScreenFunc,
+                self->m_runOnUiThreadFunc
+            );
             ptr->addObserver(pObserver, true);
             self->m_audioSessionObservers[audioSessionId] = pObserver;
             self->m_allComponents->Add(pObserver->getRenderer());

@@ -10,9 +10,11 @@ FTXUIAudioSessionObserver::FTXUIAudioSessionObserver
 (
     const std::string &sessionId,
     std::weak_ptr<vmx::AudioSession> pAudioSession,
-    std::function<void(void)> updateScreenFunc
+    std::function<void(void)> updateScreenFunc,
+    std::function<void(std::function<void(void)>)> runOnUiThreadFunc
 )
   : m_updateScreenFunc(std::move(updateScreenFunc)),
+    m_runOnUiThreadFunc(std::move(runOnUiThreadFunc)),
     m_pAudioSession(std::move(pAudioSession)),
     m_sessionId(sessionId)
 {
@@ -114,27 +116,21 @@ FTXUIAudioSessionObserver::onVolumeChange
     float volume
 )
 {
-    bool bUpdateScreen;
-
+    auto weakSelf = weak_from_this();
+    m_runOnUiThreadFunc([weakSelf, volume]()
     {
-        LOCK_GUARD(m_mutex);
-        m_volume = volume;
-        if (ftxuiPercent(m_volumeControl) != ftxuiPercent(m_volume))
+        auto self = weakSelf.lock();
+        if (!self)
+        {
+            return;
+        }
+        self->m_volume = volume;
+        if (ftxuiPercent(self->m_volumeControl) != ftxuiPercent(self->m_volume))
         {
             // Indicates that volume change did not come from TUI so we must update it
-            m_volumeControl = m_volume;
-            bUpdateScreen = true;
+            self->m_volumeControl = self->m_volume;
         }
-        else
-        {
-            // TUI state already reflects updated volume, no need to update
-            bUpdateScreen = false;
-        }
-    }
-    if (bUpdateScreen)
-    {
-        m_updateScreenFunc();
-    }
+    });
 }
 
 void
@@ -143,11 +139,16 @@ FTXUIAudioSessionObserver::onMuteChange
     bool bMuted
 )
 {
+    auto weakSelf = weak_from_this();
+    m_runOnUiThreadFunc([weakSelf, bMuted]()
     {
-        LOCK_GUARD(m_mutex);
-        m_bMuted = bMuted;
-    }
-    m_updateScreenFunc();
+        auto self = weakSelf.lock();
+        if (!self)
+        {
+            return;
+        }
+        self->m_bMuted = bMuted;
+    });
 }
 
 void
