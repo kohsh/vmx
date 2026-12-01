@@ -42,8 +42,8 @@ inline void flushDispatcher()
 class FakeAudioSession : public AudioSession
 {
 public:
-    void changeVolume(float volume) override { updateVolume(volume); }
-    void changeMute(bool bMuted) override { updateMute(bMuted); }
+    bool changeVolume(float volume) override { updateVolume(volume); return true; }
+    bool changeMute(bool bMuted) override { updateMute(bMuted); return true; }
 
     void setName(std::string v) { updateName(std::move(v)); }
     void setIconPath(std::string v) { updateIconPath(std::move(v)); }
@@ -57,8 +57,8 @@ public:
 class FakeAudioDevice : public AudioDevice
 {
 public:
-    void changeVolume(float volume) override { updateVolume(volume); }
-    void changeMute(bool bMuted) override { updateMute(bMuted); }
+    bool changeVolume(float volume) override { updateVolume(volume); return true; }
+    bool changeMute(bool bMuted) override { updateMute(bMuted); return true; }
 
     void setName(std::string v) { updateName(std::move(v)); }
     void setIconPath(std::string v) { updateIconPath(std::move(v)); }

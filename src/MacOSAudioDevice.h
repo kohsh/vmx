@@ -38,8 +38,8 @@ public: /* Methods */
 
 public: /* Virtual Methods */
     virtual ~MacOSAudioDevice();
-    virtual void changeVolume(float volume) override;
-    virtual void changeMute(bool bMuted) override;
+    virtual bool changeVolume(float volume) override;
+    virtual bool changeMute(bool bMuted) override;
 
 private: /* Methods */
     float readVolume() const;

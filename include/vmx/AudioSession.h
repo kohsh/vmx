@@ -62,8 +62,8 @@ public: /* Methods */
 
 public: /* Virtual Methods */
     virtual ~AudioSession();
-    virtual void changeVolume(float volume) = 0;
-    virtual void changeMute(bool bMuted) = 0;
+    virtual bool changeVolume(float volume) = 0;
+    virtual bool changeMute(bool bMuted) = 0;
 
 protected: /* Methods */
     void updateName(std::string name);

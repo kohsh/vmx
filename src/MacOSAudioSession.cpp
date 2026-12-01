@@ -189,41 +189,49 @@ MacOSAudioSession::~MacOSAudioSession()
     m_processTap.reset();
 }
 
-void
+bool
 MacOSAudioSession::changeVolume(float volume)
 {
+    if (!m_processTap || !m_processTap->isActive())
+    {
+        logMessage(LogLevel::Warning, "MacOSAudioSession", "Cannot change volume for session " + m_id + ": process tap is inactive");
+        return false;
+    }
+
     const float clamped = std::clamp(volume, 0.0f, 1.0f);
     if (m_stateCache)
     {
         m_stateCache->updateVolume(m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u, m_bundleId, clamped);
     }
-    if (m_processTap)
+    m_processTap->setVolume(clamped);
+    if (m_processTap->isAuthorized())
     {
-        m_processTap->setVolume(clamped);
-        if (m_processTap->isAuthorized())
-        {
-            updateControlCapability(ControlCapability::Full);
-        }
+        updateControlCapability(ControlCapability::Full);
     }
     updateVolume(clamped);
+    return true;
 }
 
-void
+bool
 MacOSAudioSession::changeMute(bool bMuted)
 {
+    if (!m_processTap || !m_processTap->isActive())
+    {
+        logMessage(LogLevel::Warning, "MacOSAudioSession", "Cannot change mute for session " + m_id + ": process tap is inactive");
+        return false;
+    }
+
     if (m_stateCache)
     {
         m_stateCache->updateMute(m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u, m_bundleId, bMuted);
     }
-    if (m_processTap)
+    m_processTap->setMute(bMuted);
+    if (m_processTap->isAuthorized())
     {
-        m_processTap->setMute(bMuted);
-        if (m_processTap->isAuthorized())
-        {
-            updateControlCapability(ControlCapability::Full);
-        }
+        updateControlCapability(ControlCapability::Full);
     }
     updateMute(bMuted);
+    return true;
 }
 
 float

@@ -1,5 +1,6 @@
 /* ==== Application Includes =============================================== */
 #include "MacOSAudioDevice.h"
+#include <vmx/Log.h>
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
@@ -344,19 +345,32 @@ MacOSAudioDevice::refreshMute()
     updateMute(muted);
 }
 
-void
+bool
 MacOSAudioDevice::changeVolume(float volume)
 {
     LOCK_GUARD(m_mutex);
     const Float32 clamped = static_cast<Float32>(std::clamp(volume, 0.0f, 1.0f));
+    bool bApplied = false;
 
     if (macos::isPropertySettable(m_deviceId, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput))
     {
-        (void)macos::setPropertyData(m_deviceId, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput, clamped);
+        const OSStatus status = macos::setPropertyData(
+            m_deviceId, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput, clamped);
+        bApplied = (status == noErr);
+        if (!bApplied)
+        {
+            logMessage(LogLevel::Warning, "MacOSAudioDevice", "Failed to set virtual main volume: OSStatus " + std::to_string(status));
+        }
     }
     else if (macos::isPropertySettable(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput))
     {
-        (void)macos::setPropertyData(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, clamped);
+        const OSStatus status = macos::setPropertyData(
+            m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, clamped);
+        bApplied = (status == noErr);
+        if (!bApplied)
+        {
+            logMessage(LogLevel::Warning, "MacOSAudioDevice", "Failed to set main volume scalar: OSStatus " + std::to_string(status));
+        }
     }
     else
     {
@@ -364,7 +378,16 @@ MacOSAudioDevice::changeVolume(float volume)
         {
             if (macos::isPropertySettable(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, ch))
             {
-                (void)macos::setPropertyData(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, clamped, ch);
+                const OSStatus status = macos::setPropertyData(
+                    m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, clamped, ch);
+                if (status == noErr)
+                {
+                    bApplied = true;
+                }
+                else
+                {
+                    logMessage(LogLevel::Warning, "MacOSAudioDevice", "Failed to set channel volume scalar: OSStatus " + std::to_string(status));
+                }
             }
         }
     }
@@ -372,17 +395,25 @@ MacOSAudioDevice::changeVolume(float volume)
     const float actualVolume = readVolume();
     m_cachedVolume.store(actualVolume, std::memory_order_relaxed);
     updateVolume(actualVolume);
+    return bApplied;
 }
 
-void
+bool
 MacOSAudioDevice::changeMute(bool bMuted)
 {
     LOCK_GUARD(m_mutex);
     const UInt32 muteVal = bMuted ? 1u : 0u;
+    bool bApplied = false;
 
     if (macos::isPropertySettable(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput))
     {
-        (void)macos::setPropertyData(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, muteVal);
+        const OSStatus status = macos::setPropertyData(
+            m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, muteVal);
+        bApplied = (status == noErr);
+        if (!bApplied)
+        {
+            logMessage(LogLevel::Warning, "MacOSAudioDevice", "Failed to set device mute: OSStatus " + std::to_string(status));
+        }
     }
     else
     {
@@ -390,7 +421,16 @@ MacOSAudioDevice::changeMute(bool bMuted)
         {
             if (macos::isPropertySettable(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, ch))
             {
-                (void)macos::setPropertyData(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, muteVal, ch);
+                const OSStatus status = macos::setPropertyData(
+                    m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, muteVal, ch);
+                if (status == noErr)
+                {
+                    bApplied = true;
+                }
+                else
+                {
+                    logMessage(LogLevel::Warning, "MacOSAudioDevice", "Failed to set channel mute: OSStatus " + std::to_string(status));
+                }
             }
         }
     }
@@ -398,6 +438,7 @@ MacOSAudioDevice::changeMute(bool bMuted)
     const bool actualMuted = readMute();
     m_cachedMuted.store(actualMuted, std::memory_order_relaxed);
     updateMute(actualMuted);
+    return bApplied;
 }
 
 void

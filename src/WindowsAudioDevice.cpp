@@ -149,32 +149,51 @@ WindowsAudioDevice::~WindowsAudioDevice()
     }
 }
 
-void
+bool
 WindowsAudioDevice::changeVolume
 (
     float volume
 )
 {
     LOCK_GUARD(m_mutex);
+    if (!m_pAudioEndpointVolume.get())
+    {
+        return false;
+    }
+
     CoInitializer com{};
-    volume = std::min(1.0f, volume);
-    volume = std::max(0.0f, volume);
+    volume = std::clamp(volume, 0.0f, 1.0f);
     HRESULT hr = m_pAudioEndpointVolume->SetMasterVolumeLevelScalar(volume, nullptr);
-    CHECK_HRESULT(hr);
+    if (FAILED(hr))
+    {
+        logMessage(LogLevel::Error, "WindowsAudioDevice", std::format("SetMasterVolumeLevelScalar failed: hr=0x{:x}", static_cast<unsigned>(hr)));
+        return false;
+    }
     updateVolume(volume);
+    return true;
 }
 
-void
+bool
 WindowsAudioDevice::changeMute
 (
     bool bMute
 )
 {
     LOCK_GUARD(m_mutex);
+    if (!m_pAudioEndpointVolume.get())
+    {
+        return false;
+    }
+
     CoInitializer com{};
     HRESULT hr = m_pAudioEndpointVolume->SetMute(bMute, nullptr);
-    CHECK_HRESULT(hr);
+    if (FAILED(hr))
+    {
+        logMessage(LogLevel::Error, "WindowsAudioDevice", std::format("SetMute failed: hr=0x{:x}", static_cast<unsigned>(hr)));
+        return false;
+    }
     updateMute(bMute);
+    return true;
 }
 
 void

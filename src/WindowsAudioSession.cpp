@@ -1,5 +1,6 @@
 /* ==== Application Includes =============================================== */
 #include "WindowsAudioSession.h"
+#include <vmx/Log.h>
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
@@ -217,32 +218,51 @@ WindowsAudioSession::~WindowsAudioSession()
     }
 }
 
-void
+bool
 WindowsAudioSession::changeVolume
 (
     float volume
 )
 {
     LOCK_GUARD(m_mutex);
+    if (!m_pSimpleAudioVolume.get())
+    {
+        return false;
+    }
+
     CoInitializer com{};
-    volume = std::min(1.0f, volume);
-    volume = std::max(0.0f, volume);
+    volume = std::clamp(volume, 0.0f, 1.0f);
     HRESULT hr = m_pSimpleAudioVolume->SetMasterVolume(volume, nullptr);
-    CHECK_HRESULT(hr);
+    if (FAILED(hr))
+    {
+        logMessage(LogLevel::Error, "WindowsAudioSession", std::format("SetMasterVolume failed: hr=0x{:x}", static_cast<unsigned>(hr)));
+        return false;
+    }
     updateVolume(volume);
+    return true;
 }
 
-void
+bool
 WindowsAudioSession::changeMute
 (
     bool bMute
 )
 {
     LOCK_GUARD(m_mutex);
+    if (!m_pSimpleAudioVolume.get())
+    {
+        return false;
+    }
+
     CoInitializer com{};
     HRESULT hr = m_pSimpleAudioVolume->SetMute(bMute, nullptr);
-    CHECK_HRESULT(hr);
+    if (FAILED(hr))
+    {
+        logMessage(LogLevel::Error, "WindowsAudioSession", std::format("SetMute failed: hr=0x{:x}", static_cast<unsigned>(hr)));
+        return false;
+    }
     updateMute(bMute);
+    return true;
 }
 
 void

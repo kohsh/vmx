@@ -22,8 +22,8 @@ public: /* Methods */
 
 public: /* Virtual Methods */
     virtual ~WindowsAudioSession();
-    virtual void changeVolume(float volume) override;
-    virtual void changeMute(bool bMute) override;
+    virtual bool changeVolume(float volume) override;
+    virtual bool changeMute(bool bMute) override;
 
 private: /* Methods */
     void peakSample();

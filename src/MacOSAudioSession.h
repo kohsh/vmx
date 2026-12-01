@@ -34,8 +34,8 @@ public: /* Methods */
 
 public: /* Virtual Methods */
     virtual ~MacOSAudioSession();
-    virtual void changeVolume(float volume) override;
-    virtual void changeMute(bool bMuted) override;
+    virtual bool changeVolume(float volume) override;
+    virtual bool changeMute(bool bMuted) override;
 
 private: /* Methods */
     void refreshState();

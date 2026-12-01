@@ -18,8 +18,8 @@ public:
         updateProcessId(1234);
     }
 
-    void changeVolume(float volume) override { updateVolume(volume); }
-    void changeMute(bool bMuted) override { updateMute(bMuted); }
+    bool changeVolume(float volume) override { updateVolume(volume); return true; }
+    bool changeMute(bool bMuted) override { updateMute(bMuted); return true; }
 };
 
 } // namespace
