@@ -3,8 +3,8 @@
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
-#include <exception>
 #include <utility>
+#include <vector>
 
 namespace vmx
 {
@@ -210,31 +210,53 @@ WindowsAudioDevice::killSession
         // (race condition between CAudioSessionLifetimeObserver::OnStateChanged()
         // and WindowsAudioDevice::killSession())
         //
-        m_audioSessionLifetimeObservers.at(sessionId)->markForDeletion();
-    }
-    catch (const std::exception&)
-    {
-        std::terminate();
+        auto it = m_audioSessionLifetimeObservers.find(sessionId);
+        if (it != m_audioSessionLifetimeObservers.end())
+        {
+            it->second->markForDeletion();
+        }
     }
     catch (...)
     {
-        std::terminate();
     }
 }
 
 void
 WindowsAudioDevice::peakSample()
 {
-    LOCK_GUARD(m_mutex);
     CoInitializer com{};
-    float peak;
-    HRESULT hr = m_pAudioMeterInformation->GetPeakValue(&peak);
-    CHECK_HRESULT(hr);
+    float peak = 0.0f;
+    std::vector<std::shared_ptr<WindowsAudioSession>> sessionsSnapshot;
+
+    {
+        LOCK_GUARD(m_mutex);
+        if (m_pAudioMeterInformation.get())
+        {
+            HRESULT hr = m_pAudioMeterInformation->GetPeakValue(&peak);
+            if (FAILED(hr))
+            {
+                peak = 0.0f;
+            }
+        }
+
+        sessionsSnapshot.reserve(m_audioSessionsMirror.size());
+        for (const auto &entry : m_audioSessionsMirror)
+        {
+            sessionsSnapshot.push_back(entry.second);
+        }
+    }
+
     updatePeakSample(peak);
 
-    for (auto &entry : m_audioSessionsMirror)
+    for (const auto &session : sessionsSnapshot)
     {
-        entry.second->peakSample();
+        try
+        {
+            session->peakSample();
+        }
+        catch (...)
+        {
+        }
     }
 }
 

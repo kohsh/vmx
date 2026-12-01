@@ -2,9 +2,9 @@
 #include "WindowsVolumeMixer.h"
 
 /* ==== Standard Library Includes ========================================== */
-#include <exception>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace vmx
 {
@@ -111,21 +111,25 @@ WindowsVolumeMixer::setPeakSamplingPeriod
 void
 WindowsVolumeMixer::peakSample()
 {
-    try
+    std::vector<std::shared_ptr<WindowsAudioDevice>> devicesSnapshot;
     {
         LOCK_GUARD(m_mutex);
-        for (auto &entry : m_audioDevicesMirror)
+        devicesSnapshot.reserve(m_audioDevicesMirror.size());
+        for (const auto &entry : m_audioDevicesMirror)
         {
-            entry.second->peakSample();
+            devicesSnapshot.push_back(entry.second);
         }
     }
-    catch (const std::exception&)
+
+    for (const auto &device : devicesSnapshot)
     {
-        std::terminate();
-    }
-    catch (...)
-    {
-        std::terminate();
+        try
+        {
+            device->peakSample();
+        }
+        catch (...)
+        {
+        }
     }
 }
 
