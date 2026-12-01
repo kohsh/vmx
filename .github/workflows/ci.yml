@@ -17,7 +17,7 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Configure
         run: >
@@ -35,3 +35,9 @@ jobs:
 
       - name: Verify CMake install
         run: cmake --install build --config Release --prefix build/install-test
+
+      - name: Test downstream find_package(vmx)
+        run: |
+          cmake -S tests/consumer_smoke -B build/consumer-smoke -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="${{ github.workspace }}/build/install-test"
+          cmake --build build/consumer-smoke --config Release
+          ctest --test-dir build/consumer-smoke -C Release --output-on-failure

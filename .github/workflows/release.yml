@@ -10,20 +10,18 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
 
-      - name: Create build environment
-        run: cmake -E make_directory build
       - name: Configure
-        working-directory: build/
-        run: cmake $GITHUB_WORKSPACE -DVMX_BUILD_EXAMPLES=OFF
+        run: >
+          cmake -S . -B build
+          -DVMX_BUILD_EXAMPLES=OFF
+          -DVMX_BUILD_TESTS=OFF
+
       - name: Package source code
-        working-directory: build/
-        run: cmake --build . --target vmx_src_package
+        run: cmake --build build --target vmx_src_package
 
       - name: Add packaged source code to release
-        uses: svenstaro/upload-release-action@v2
-        with:
-          repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file: build/vmx-src.zip
-          tag: ${{ github.ref }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${GITHUB_REF_NAME}" build/vmx-src.zip --clobber
