@@ -8,7 +8,7 @@
 #include <utility>
 
 /* ==== Open Source Includes =============================================== */
-#include <fmt/core.h>
+#include <fmt/format.h>
 #include <ftxui/component/component.hpp>
 
 /* ==== Macros ============================================================= */
