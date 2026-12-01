@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <exception>
 #include <vector>
 
 /* ==== Operating System Includes ========================================== */
@@ -256,8 +257,17 @@ MacOSProcessTap::MacOSProcessTap(
         {
             handleDeviceConfigurationChange();
         }
+        catch (const std::exception &e)
+        {
+            logMessage(LogLevel::Info, "MacOSProcessTap",
+                "Unexpected exception in device configuration change handler for process " +
+                std::to_string(m_processObjectId) + ": " + e.what());
+        }
         catch (...)
         {
+            logMessage(LogLevel::Info, "MacOSProcessTap",
+                "Unexpected unknown exception in device configuration change handler for process " +
+                std::to_string(m_processObjectId));
         }
     };
 }
@@ -328,10 +338,18 @@ MacOSProcessTap::registerTargetListeners()
     {
         if (AudioObjectHasProperty(m_targetDeviceId, &address))
         {
-            if (AudioObjectAddPropertyListenerBlock(
-                    m_targetDeviceId, &address, m_recovery->queue, m_recovery->listenerBlock) == noErr)
+            const OSStatus status = AudioObjectAddPropertyListenerBlock(
+                m_targetDeviceId, &address, m_recovery->queue, m_recovery->listenerBlock);
+            if (status == noErr)
             {
                 m_recovery->targetAddresses.push_back(address);
+            }
+            else
+            {
+                logMessage(LogLevel::Info, "MacOSProcessTap",
+                    "Failed to register target device listener (selector " +
+                    std::to_string(address.mSelector) + ") for process " +
+                    std::to_string(m_processObjectId) + ": OSStatus " + std::to_string(status));
             }
         }
     }
@@ -371,10 +389,18 @@ MacOSProcessTap::registerAggregateListenersLocked()
     {
         if (AudioObjectHasProperty(m_aggregateDeviceId, &address))
         {
-            if (AudioObjectAddPropertyListenerBlock(
-                    m_aggregateDeviceId, &address, m_recovery->queue, m_recovery->listenerBlock) == noErr)
+            const OSStatus status = AudioObjectAddPropertyListenerBlock(
+                m_aggregateDeviceId, &address, m_recovery->queue, m_recovery->listenerBlock);
+            if (status == noErr)
             {
                 m_recovery->aggregateAddresses.push_back(address);
+            }
+            else
+            {
+                logMessage(LogLevel::Info, "MacOSProcessTap",
+                    "Failed to register aggregate device listener (selector " +
+                    std::to_string(address.mSelector) + ") for process " +
+                    std::to_string(m_processObjectId) + ": OSStatus " + std::to_string(status));
             }
         }
     }
@@ -430,6 +456,9 @@ MacOSProcessTap::handleDeviceConfigurationChange()
             m_bInterceptionEnabled = true;
             return;
         }
+        logMessage(LogLevel::Info, "MacOSProcessTap",
+            "Failed to restart process tap in interception mode for process " +
+            std::to_string(m_processObjectId) + "; falling back to passive monitoring");
         m_bPassthroughActive.store(false, std::memory_order_relaxed);
         m_bInterceptionEnabled = false;
     }
@@ -440,7 +469,12 @@ MacOSProcessTap::handleDeviceConfigurationChange()
         m_bInterceptionEnabled = false;
     }
 
-    (void)startLocked(/*bMuteWhenTapped=*/false);
+    if (!startLocked(/*bMuteWhenTapped=*/false))
+    {
+        logMessage(LogLevel::Info, "MacOSProcessTap",
+            "Failed to restart process tap in passive mode after device change for process " +
+            std::to_string(m_processObjectId) + "; per-app tap is now inactive");
+    }
 }
 
 void
@@ -509,8 +543,16 @@ MacOSProcessTap::updateInterceptionMode()
         }
         else
         {
+            logMessage(LogLevel::Info, "MacOSProcessTap",
+                "Failed to switch process tap to interception mode for process " +
+                std::to_string(m_processObjectId) + "; falling back to passive monitoring (volume/mute changes will not affect audio)");
             m_bPassthroughActive.store(false, std::memory_order_relaxed);
-            (void)startLocked(/*bMuteWhenTapped=*/false);
+            if (!startLocked(/*bMuteWhenTapped=*/false))
+            {
+                logMessage(LogLevel::Info, "MacOSProcessTap",
+                    "Failed to restore passive process tap for process " +
+                    std::to_string(m_processObjectId) + "; per-app tap is now inactive");
+            }
         }
     }
     else
@@ -518,7 +560,12 @@ MacOSProcessTap::updateInterceptionMode()
         m_currentGain = 1.0f;
         m_bPassthroughActive.store(false, std::memory_order_relaxed);
         m_bInterceptionEnabled = false;
-        (void)startLocked(/*bMuteWhenTapped=*/false);
+        if (!startLocked(/*bMuteWhenTapped=*/false))
+        {
+            logMessage(LogLevel::Info, "MacOSProcessTap",
+                "Failed to restart process tap in passive mode for process " +
+                std::to_string(m_processObjectId) + "; per-app tap is now inactive");
+        }
     }
 }
 
@@ -531,12 +578,17 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
         {
             if (m_targetDeviceUid.empty() || m_processObjectId == kAudioObjectUnknown)
             {
+                logMessage(LogLevel::Info, "MacOSProcessTap",
+                    "Cannot start process tap: invalid target device UID or process object ID");
                 return false;
             }
 
             NSString *nsDeviceUid = [NSString stringWithUTF8String:m_targetDeviceUid.c_str()];
             if (nsDeviceUid == nil)
             {
+                logMessage(LogLevel::Info, "MacOSProcessTap",
+                    "Cannot start process tap for process " + std::to_string(m_processObjectId) +
+                    ": target device UID is not valid UTF-8");
                 return false;
             }
 
@@ -544,6 +596,9 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
                 initStereoMixdownOfProcesses:@[ @(m_processObjectId) ]];
             if (tapDescription == nil)
             {
+                logMessage(LogLevel::Info, "MacOSProcessTap",
+                    "Cannot start process tap for process " + std::to_string(m_processObjectId) +
+                    ": failed to create CATapDescription");
                 return false;
             }
 
@@ -557,7 +612,10 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
             OSStatus status = AudioHardwareCreateProcessTap(tapDescription, &createdTapId);
             if (status != noErr || createdTapId == kAudioObjectUnknown)
             {
-                logMessage(LogLevel::Warning, "MacOSProcessTap", "AudioHardwareCreateProcessTap failed with OSStatus " + std::to_string(status));
+                logMessage(LogLevel::Warning, "MacOSProcessTap",
+                    "AudioHardwareCreateProcessTap failed for process " + std::to_string(m_processObjectId) +
+                    " with OSStatus " + std::to_string(status) +
+                    " (per-app audio capture permission or capability may be unavailable)");
                 return false;
             }
             m_tapId = createdTapId;

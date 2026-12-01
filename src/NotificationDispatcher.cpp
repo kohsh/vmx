@@ -46,6 +46,8 @@ NotificationDispatcher::~NotificationDispatcher()
         }
         else
         {
+            logMessage(LogLevel::Info, "NotificationDispatcher",
+                "Destroyed from within dispatcher thread; detaching worker thread instead of joining");
             m_thread.detach();
         }
     }
@@ -58,6 +60,8 @@ NotificationDispatcher::enqueue(std::function<void()> task)
         std::lock_guard<std::mutex> lock(m_mutex);
         if (m_bStopping)
         {
+            logMessage(LogLevel::Info, "NotificationDispatcher",
+                "Dropping queued notification task because dispatcher is stopping");
             return;
         }
         m_queue.push(std::move(task));

@@ -39,6 +39,7 @@ private: /* Members */
     std::string m_id = "";
     unsigned int m_pid = 0;
     bool m_bSystemsSoundSession = false;
+    bool m_bLoggedPeakFailure = false;
 
 public: /* Friends */
     friend class WindowsAudioDevice;

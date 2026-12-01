@@ -61,6 +61,10 @@ WindowsVolumeMixer::WindowsVolumeMixer()
             }
         }
     }
+    else
+    {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer", "No default audio render endpoint found during initialization");
+    }
 
     for (UINT i = 0; i < deviceCount; i++)
     {
@@ -123,6 +127,11 @@ WindowsVolumeMixer::queryDefaultRenderDeviceId()
     SmartComPtr<IMMDevice> pDefaultMMDevice(pDefaultDeviceRaw, false);
     if (FAILED(hr) || !pDefaultMMDevice.get())
     {
+        if (hr != E_NOTFOUND)
+        {
+            logMessage(LogLevel::Info, "WindowsVolumeMixer",
+                std::format("GetDefaultAudioEndpoint failed: hr=0x{:x}", static_cast<unsigned>(hr)));
+        }
         return "";
     }
 
@@ -130,6 +139,8 @@ WindowsVolumeMixer::queryDefaultRenderDeviceId()
     hr = pDefaultMMDevice->GetId(&wstring);
     if (FAILED(hr) || !wstring)
     {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            std::format("Default endpoint GetId failed: hr=0x{:x}", static_cast<unsigned>(hr)));
         return "";
     }
 
@@ -166,6 +177,8 @@ WindowsVolumeMixer::tryAddRenderDevice(LPCWSTR pwstrDeviceId)
     SmartComPtr<IMMDevice> pMMDevice(pMMDeviceRaw, false);
     if (FAILED(hr) || !pMMDevice.get())
     {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            std::format("Failed to open hot-plugged device '{}': hr=0x{:x}", deviceId, static_cast<unsigned>(hr)));
         return;
     }
 
@@ -174,17 +187,33 @@ WindowsVolumeMixer::tryAddRenderDevice(LPCWSTR pwstrDeviceId)
     SmartComPtr<IMMEndpoint> pEndpoint(static_cast<IMMEndpoint*>(endpointPtr), false);
     if (FAILED(hr) || !pEndpoint.get())
     {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            std::format("Failed to query IMMEndpoint for device '{}': hr=0x{:x}", deviceId, static_cast<unsigned>(hr)));
         return;
     }
 
     EDataFlow dataFlow = eCapture;
-    if (FAILED(pEndpoint->GetDataFlow(&dataFlow)) || dataFlow != eRender)
+    hr = pEndpoint->GetDataFlow(&dataFlow);
+    if (FAILED(hr))
+    {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            std::format("Failed to query data flow for device '{}': hr=0x{:x}", deviceId, static_cast<unsigned>(hr)));
+        return;
+    }
+    if (dataFlow != eRender)
     {
         return;
     }
 
     DWORD deviceState = 0;
-    if (FAILED(pMMDevice->GetState(&deviceState)) || deviceState != DEVICE_STATE_ACTIVE)
+    hr = pMMDevice->GetState(&deviceState);
+    if (FAILED(hr))
+    {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            std::format("Failed to query state for device '{}': hr=0x{:x}", deviceId, static_cast<unsigned>(hr)));
+        return;
+    }
+    if (deviceState != DEVICE_STATE_ACTIVE)
     {
         return;
     }
@@ -312,8 +341,16 @@ CMMNotificationClient::OnDefaultDeviceChanged
 
         return S_OK;
     }
+    catch (const std::exception &e)
+    {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            std::string("Unexpected exception in OnDefaultDeviceChanged: ") + e.what());
+        return E_FAIL;
+    }
     catch (...)
     {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            "Unexpected unknown exception in OnDefaultDeviceChanged");
         return E_FAIL;
     }
 }
@@ -334,8 +371,16 @@ CMMNotificationClient::OnDeviceAdded
         m_parent.tryAddRenderDevice(pwstrDeviceId);
         return S_OK;
     }
+    catch (const std::exception &e)
+    {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            std::string("Unexpected exception in OnDeviceAdded: ") + e.what());
+        return E_FAIL;
+    }
     catch (...)
     {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            "Unexpected unknown exception in OnDeviceAdded");
         return E_FAIL;
     }
 }
@@ -370,8 +415,16 @@ CMMNotificationClient::OnDeviceRemoved
 
         return S_OK;
     }
+    catch (const std::exception &e)
+    {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            std::string("Unexpected exception in OnDeviceRemoved: ") + e.what());
+        return E_FAIL;
+    }
     catch (...)
     {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            "Unexpected unknown exception in OnDeviceRemoved");
         return E_FAIL;
     }
 }
@@ -429,8 +482,16 @@ CMMNotificationClient::OnDeviceStateChanged
 
         return S_OK;
     }
+    catch (const std::exception &e)
+    {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            std::string("Unexpected exception in OnDeviceStateChanged: ") + e.what());
+        return E_FAIL;
+    }
     catch (...)
     {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            "Unexpected unknown exception in OnDeviceStateChanged");
         return E_FAIL;
     }
 }
@@ -466,6 +527,8 @@ CMMNotificationClient::OnPropertyValueChanged
             HRESULT hr = it->second->m_pPropertyStore->GetValue(PKEY_Device_DeviceDesc, varString.ptr());
             if (FAILED(hr))
             {
+                logMessage(LogLevel::Info, "WindowsVolumeMixer",
+                    std::format("Failed to read updated name for device '{}': hr=0x{:x}", deviceId, static_cast<unsigned>(hr)));
                 return hr;
             }
             if (varString.get().vt == VT_LPWSTR && varString.get().pwszVal != nullptr)
@@ -476,8 +539,16 @@ CMMNotificationClient::OnPropertyValueChanged
         }
         return S_OK;
     }
+    catch (const std::exception &e)
+    {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            std::string("Unexpected exception in OnPropertyValueChanged: ") + e.what());
+        return E_FAIL;
+    }
     catch (...)
     {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            "Unexpected unknown exception in OnPropertyValueChanged");
         return E_FAIL;
     }
 }

@@ -1,9 +1,15 @@
 #include "TestHelpers.h"
 #include <vmx/Log.h>
 
+#if defined(__APPLE__)
+#include "MacOSAudioSession.h"
+#include "MacOSProcessTap.h"
+#endif
+
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 using ::testing::_;
@@ -12,7 +18,9 @@ using ::testing::Throw;
 using vmx::LogLevel;
 using vmx::logMessage;
 using vmx::setLogHandler;
+using vmx::test::FakeAudioDevice;
 using vmx::test::FakeAudioSession;
+using vmx::test::FakeVolumeMixer;
 using vmx::test::MockSessionObserver;
 using vmx::test::flushDispatcher;
 
@@ -97,3 +105,79 @@ TEST(LogTest, LogsErrorWhenObserverCallbackThrows)
     ASSERT_EQ(errors.size(), 1u);
     EXPECT_NE(errors[0].find("boom"), std::string::npos);
 }
+
+TEST(LogTest, LogsInfoWhenNullObserverIsRegistered)
+{
+    ScopedLogReset reset;
+    std::mutex mutex;
+    std::vector<std::pair<std::string, std::string>> infoLogs;
+
+    setLogHandler([&](LogLevel level, const std::string &component, const std::string &message)
+    {
+        if (level == LogLevel::Info)
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            infoLogs.emplace_back(component, message);
+        }
+    });
+
+    auto session = std::make_shared<FakeAudioSession>();
+    auto device = std::make_shared<FakeAudioDevice>();
+    auto mixer = std::make_shared<FakeVolumeMixer>();
+
+    session->addObserver(nullptr, true);
+    device->addObserver(nullptr, true);
+    mixer->addObserver(nullptr, true);
+
+    std::lock_guard<std::mutex> lock(mutex);
+    ASSERT_EQ(infoLogs.size(), 3u);
+    EXPECT_EQ(infoLogs[0].first, "AudioSession");
+    EXPECT_EQ(infoLogs[1].first, "AudioDevice");
+    EXPECT_EQ(infoLogs[2].first, "VolumeMixer");
+}
+
+#if defined(__APPLE__)
+TEST(LogTest, LogsInfoWhenMacOSProcessTapIsUnavailable)
+{
+    ScopedLogReset reset;
+    std::mutex mutex;
+    std::vector<std::pair<std::string, std::string>> infoLogs;
+
+    setLogHandler([&](LogLevel level, const std::string &component, const std::string &message)
+    {
+        if (level == LogLevel::Info)
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            infoLogs.emplace_back(component, message);
+        }
+    });
+
+    auto session = std::make_shared<vmx::MacOSAudioSession>(
+        kAudioObjectUnknown,
+        kAudioObjectUnknown,
+        "",
+        nullptr
+    );
+
+    EXPECT_EQ(session->getControlCapability(), vmx::AudioSession::ControlCapability::Unsupported);
+    EXPECT_FALSE(session->canControlVolume());
+
+    std::lock_guard<std::mutex> lock(mutex);
+    bool sawTapInfo = false;
+    bool sawSessionUnavailableInfo = false;
+    for (const auto &entry : infoLogs)
+    {
+        if (entry.first == "MacOSProcessTap")
+        {
+            sawTapInfo = true;
+        }
+        if (entry.first == "MacOSAudioSession" &&
+            entry.second.find("Per-app process tap is unavailable") != std::string::npos)
+        {
+            sawSessionUnavailableInfo = true;
+        }
+    }
+    EXPECT_TRUE(sawTapInfo);
+    EXPECT_TRUE(sawSessionUnavailableInfo);
+}
+#endif

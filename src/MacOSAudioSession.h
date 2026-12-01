@@ -39,11 +39,17 @@ public: /* Virtual Methods */
 
 private: /* Methods */
     void refreshState();
+    void handleAuthorizationState();
     void onPropertyChanged(UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses);
 
 private: /* Members */
     std::recursive_mutex m_mutex;
     std::atomic<bool> m_bDestroyed{false};
+    std::atomic<bool> m_bLoggedAuthorized{false};
+    std::atomic<bool> m_bLoggedPendingAuthControl{false};
+    std::atomic<bool> m_bLoggedSilentActiveHint{false};
+    std::atomic<bool> m_bLoggedUnknownState{false};
+    std::atomic<uint32_t> m_silentActivePolls{0};
     AudioObjectID m_processObjectId = kAudioObjectUnknown;
     std::string m_id;
     pid_t m_pid = 0;

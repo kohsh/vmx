@@ -1,5 +1,6 @@
 /* ==== Application Includes =============================================== */
 #include <vmx/VolumeMixer.h>
+#include <vmx/Log.h>
 #include "NotificationDispatcher.h"
 #include "ObserverUtils.h"
 
@@ -31,6 +32,7 @@ VolumeMixer::addObserver
 {
     if (!pObserver)
     {
+        logMessage(LogLevel::Info, "VolumeMixer", "Ignoring null observer registration");
         return;
     }
 
@@ -124,6 +126,7 @@ VolumeMixer::removeDevice
 std::unique_ptr<VolumeMixer>
 createVolumeMixer()
 {
+    logMessage(LogLevel::Info, "VolumeMixer", "vmx::createVolumeMixer() is not implemented for this platform");
     throw std::runtime_error("vmx::createVolumeMixer() is not implemented for this platform");
 }
 #endif

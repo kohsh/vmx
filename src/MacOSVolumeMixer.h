@@ -42,6 +42,9 @@ private: /* Methods */
 private: /* Members */
     std::mutex m_mutex;
     std::atomic<bool> m_bDestroyed{false};
+    std::atomic<bool> m_bLoggedProcessListUnavailable{false};
+    std::atomic<bool> m_bLoggedNoOutputDevices{false};
+    std::atomic<bool> m_bLoggedNoDefaultDevice{false};
     dispatch_queue_t m_listenerQueue = nullptr;
     AudioObjectPropertyListenerBlock m_systemListenerBlock = nullptr;
     AudioObjectPropertyListenerBlock m_processListenerBlock = nullptr;

@@ -4,6 +4,7 @@
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
+#include <exception>
 #include <string>
 
 /* ==== Operating System Includes ========================================== */
@@ -86,6 +87,10 @@ MacOSAudioSession::MacOSAudioSession(
             updateProcessId(static_cast<uint32_t>(m_pid));
         }
     }
+    else
+    {
+        logMessage(LogLevel::Info, "MacOSAudioSession", "Could not resolve PID for audio process object " + m_id);
+    }
 
     if (auto bundleId = macos::getStringProperty(m_processObjectId, kAudioProcessPropertyBundleID, kAudioObjectPropertyScopeGlobal))
     {
@@ -94,7 +99,8 @@ MacOSAudioSession::MacOSAudioSession(
 
     std::string appPath;
     const std::string name = resolveProcessName(m_pid, m_bundleId, appPath);
-    updateName(name.empty() ? m_id : name);
+    const std::string sessionName = name.empty() ? m_id : name;
+    updateName(sessionName);
     updateIconPath(appPath);
 
     const uint32_t cachePid = m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u;
@@ -108,7 +114,9 @@ MacOSAudioSession::MacOSAudioSession(
     m_processTap = MacOSProcessTap::create(m_processObjectId, targetDeviceId, targetDeviceUid);
     if (!m_processTap || !m_processTap->isActive())
     {
-        logMessage(LogLevel::Warning, "MacOSAudioSession", "Process tap unavailable for session " + m_id + "; session controls will be read-only");
+        logMessage(LogLevel::Info, "MacOSAudioSession",
+            "Per-app process tap is unavailable for session '" + sessionName + "' (" + m_id +
+            "); macOS audio capture permissions/capabilities may not be available and session controls will be read-only");
         updateControlCapability(ControlCapability::Unsupported);
     }
     else
@@ -117,11 +125,15 @@ MacOSAudioSession::MacOSAudioSession(
         m_processTap->setMute(initialSettings.bMuted);
         if (m_processTap->isAuthorized())
         {
+            m_bLoggedAuthorized.store(true, std::memory_order_relaxed);
             updateControlCapability(ControlCapability::Full);
         }
         else
         {
             updateControlCapability(ControlCapability::PendingAuthorization);
+            logMessage(LogLevel::Info, "MacOSAudioSession",
+                "Per-app process tap for session '" + sessionName + "' (" + m_id +
+                ") is awaiting macOS System Audio Recording permission; volume, mute, and peak controls will activate once audio is observed");
         }
     }
 
@@ -141,8 +153,15 @@ MacOSAudioSession::MacOSAudioSession(
         {
             onPropertyChanged(numberAddresses, addresses);
         }
+        catch (const std::exception &e)
+        {
+            logMessage(LogLevel::Info, "MacOSAudioSession",
+                "Unexpected exception in property listener for session '" + getName() + "' (" + m_id + "): " + e.what());
+        }
         catch (...)
         {
+            logMessage(LogLevel::Info, "MacOSAudioSession",
+                "Unexpected unknown exception in property listener for session '" + getName() + "' (" + m_id + ")");
         }
     });
 
@@ -155,9 +174,17 @@ MacOSAudioSession::MacOSAudioSession(
     {
         if (AudioObjectHasProperty(m_processObjectId, &address))
         {
-            if (AudioObjectAddPropertyListenerBlock(m_processObjectId, &address, m_listenerQueue, m_propertyListenerBlock) == noErr)
+            const OSStatus status = AudioObjectAddPropertyListenerBlock(
+                m_processObjectId, &address, m_listenerQueue, m_propertyListenerBlock);
+            if (status == noErr)
             {
                 m_registeredListeners.push_back(address);
+            }
+            else
+            {
+                logMessage(LogLevel::Info, "MacOSAudioSession",
+                    "Failed to register property listener (selector " + std::to_string(address.mSelector) +
+                    ") for session '" + sessionName + "' (" + m_id + "): OSStatus " + std::to_string(status));
             }
         }
     }
@@ -189,12 +216,29 @@ MacOSAudioSession::~MacOSAudioSession()
     m_processTap.reset();
 }
 
+void
+MacOSAudioSession::handleAuthorizationState()
+{
+    if (m_processTap && m_processTap->isAuthorized())
+    {
+        updateControlCapability(ControlCapability::Full);
+        m_silentActivePolls.store(0, std::memory_order_relaxed);
+        if (!m_bLoggedAuthorized.exchange(true, std::memory_order_relaxed))
+        {
+            logMessage(LogLevel::Info, "MacOSAudioSession",
+                "Per-app process tap authorized for session '" + getName() + "' (" + m_id +
+                "); volume, mute, and peak controls are now active");
+        }
+    }
+}
+
 bool
 MacOSAudioSession::changeVolume(float volume)
 {
     if (!m_processTap || !m_processTap->isActive())
     {
-        logMessage(LogLevel::Warning, "MacOSAudioSession", "Cannot change volume for session " + m_id + ": process tap is inactive");
+        logMessage(LogLevel::Warning, "MacOSAudioSession",
+            "Cannot change volume for session '" + getName() + "' (" + m_id + "): process tap is inactive");
         return false;
     }
 
@@ -204,9 +248,13 @@ MacOSAudioSession::changeVolume(float volume)
         m_stateCache->updateVolume(m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u, m_bundleId, clamped);
     }
     m_processTap->setVolume(clamped);
-    if (m_processTap->isAuthorized())
+    handleAuthorizationState();
+    if (!m_processTap->isAuthorized() &&
+        !m_bLoggedPendingAuthControl.exchange(true, std::memory_order_relaxed))
     {
-        updateControlCapability(ControlCapability::Full);
+        logMessage(LogLevel::Info, "MacOSAudioSession",
+            "Volume/mute control for session '" + getName() + "' (" + m_id +
+            ") is pending macOS System Audio Recording permission; change will take effect once audio capture is authorized");
     }
     updateVolume(clamped);
     return true;
@@ -217,7 +265,8 @@ MacOSAudioSession::changeMute(bool bMuted)
 {
     if (!m_processTap || !m_processTap->isActive())
     {
-        logMessage(LogLevel::Warning, "MacOSAudioSession", "Cannot change mute for session " + m_id + ": process tap is inactive");
+        logMessage(LogLevel::Warning, "MacOSAudioSession",
+            "Cannot change mute for session '" + getName() + "' (" + m_id + "): process tap is inactive");
         return false;
     }
 
@@ -226,9 +275,13 @@ MacOSAudioSession::changeMute(bool bMuted)
         m_stateCache->updateMute(m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u, m_bundleId, bMuted);
     }
     m_processTap->setMute(bMuted);
-    if (m_processTap->isAuthorized())
+    handleAuthorizationState();
+    if (!m_processTap->isAuthorized() &&
+        !m_bLoggedPendingAuthControl.exchange(true, std::memory_order_relaxed))
     {
-        updateControlCapability(ControlCapability::Full);
+        logMessage(LogLevel::Info, "MacOSAudioSession",
+            "Volume/mute control for session '" + getName() + "' (" + m_id +
+            ") is pending macOS System Audio Recording permission; change will take effect once audio capture is authorized");
     }
     updateMute(bMuted);
     return true;
@@ -237,10 +290,34 @@ MacOSAudioSession::changeMute(bool bMuted)
 float
 MacOSAudioSession::peakSample()
 {
+    static constexpr uint32_t kSilentActivePollThreshold = 8;
+
     const float peak = m_processTap ? m_processTap->consumePeak() : 0.0f;
-    if (m_processTap && m_processTap->isAuthorized())
+    if (m_processTap)
     {
-        updateControlCapability(ControlCapability::Full);
+        if (m_processTap->isAuthorized())
+        {
+            handleAuthorizationState();
+        }
+        else if (m_processTap->isActive())
+        {
+            if (getState() == State::Active)
+            {
+                const uint32_t silentPolls = m_silentActivePolls.fetch_add(1, std::memory_order_relaxed) + 1;
+                if (silentPolls >= kSilentActivePollThreshold &&
+                    !m_bLoggedSilentActiveHint.exchange(true, std::memory_order_relaxed))
+                {
+                    logMessage(LogLevel::Info, "MacOSAudioSession",
+                        "Session '" + getName() + "' (" + m_id +
+                        ") is actively playing audio but its process tap is receiving only silence; "
+                        "check macOS System Audio Recording permission in System Settings > Privacy & Security");
+                }
+            }
+            else
+            {
+                m_silentActivePolls.store(0, std::memory_order_relaxed);
+            }
+        }
     }
     updatePeakSample(peak);
     return peak;
@@ -252,13 +329,20 @@ MacOSAudioSession::refreshState()
     LOCK_GUARD(m_mutex);
     if (auto isRunningOut = macos::getPropertyData<UInt32>(m_processObjectId, kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal))
     {
+        m_bLoggedUnknownState.store(false, std::memory_order_relaxed);
         updateState(*isRunningOut != 0 ? State::Active : State::Inactive);
         return;
     }
     if (auto isRunning = macos::getPropertyData<UInt32>(m_processObjectId, kAudioProcessPropertyIsRunning, kAudioObjectPropertyScopeGlobal))
     {
+        m_bLoggedUnknownState.store(false, std::memory_order_relaxed);
         updateState(*isRunning != 0 ? State::Active : State::Inactive);
         return;
+    }
+    if (!m_bLoggedUnknownState.exchange(true, std::memory_order_relaxed))
+    {
+        logMessage(LogLevel::Info, "MacOSAudioSession",
+            "Could not query playback state for session '" + getName() + "' (" + m_id + "); reporting State::Unknown");
     }
     updateState(State::Unknown);
 }

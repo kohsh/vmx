@@ -91,6 +91,11 @@ WindowsAudioDevice::WindowsAudioDevice
     {
         updateName(win::utf8Encode(varString.get().pwszVal));
     }
+    else
+    {
+        logMessage(LogLevel::Info, "WindowsAudioDevice",
+            std::format("Device '{}' did not provide a string description; name will be empty", m_id));
+    }
 
     hr = m_pAudioEndpointVolume->GetMasterVolumeLevelScalar(&volume);
     CHECK_HRESULT(hr);
@@ -158,6 +163,8 @@ WindowsAudioDevice::changeVolume
     LOCK_GUARD(m_mutex);
     if (!m_pAudioEndpointVolume.get())
     {
+        logMessage(LogLevel::Info, "WindowsAudioDevice",
+            std::format("Cannot change volume for device '{}': endpoint volume interface unavailable", m_id));
         return false;
     }
 
@@ -182,6 +189,8 @@ WindowsAudioDevice::changeMute
     LOCK_GUARD(m_mutex);
     if (!m_pAudioEndpointVolume.get())
     {
+        logMessage(LogLevel::Info, "WindowsAudioDevice",
+            std::format("Cannot change mute for device '{}': endpoint volume interface unavailable", m_id));
         return false;
     }
 
@@ -436,8 +445,16 @@ CAudioSessionLifetimeObserver::OnStateChanged
         }
         return S_OK;
     }
+    catch (const std::exception &e)
+    {
+        logMessage(LogLevel::Info, "WindowsAudioDevice",
+            std::string("Unexpected exception in CAudioSessionLifetimeObserver::OnStateChanged: ") + e.what());
+        return E_FAIL;
+    }
     catch (...)
     {
+        logMessage(LogLevel::Info, "WindowsAudioDevice",
+            "Unexpected unknown exception in CAudioSessionLifetimeObserver::OnStateChanged");
         return E_FAIL;
     }
 }
@@ -541,8 +558,16 @@ CAudioSessionNotification::OnSessionCreated
 
         return S_OK;
     }
+    catch (const std::exception &e)
+    {
+        logMessage(LogLevel::Info, "WindowsAudioDevice",
+            std::string("Unexpected exception in CAudioSessionNotification::OnSessionCreated: ") + e.what());
+        return E_FAIL;
+    }
     catch (...)
     {
+        logMessage(LogLevel::Info, "WindowsAudioDevice",
+            "Unexpected unknown exception in CAudioSessionNotification::OnSessionCreated");
         return E_FAIL;
     }
 }
@@ -614,8 +639,16 @@ CAudioEndpointVolumeCallback::OnNotify
         }
         return S_OK;
     }
+    catch (const std::exception &e)
+    {
+        logMessage(LogLevel::Info, "WindowsAudioDevice",
+            std::string("Unexpected exception in CAudioEndpointVolumeCallback::OnNotify: ") + e.what());
+        return E_FAIL;
+    }
     catch (...)
     {
+        logMessage(LogLevel::Info, "WindowsAudioDevice",
+            "Unexpected unknown exception in CAudioEndpointVolumeCallback::OnNotify");
         return E_FAIL;
     }
 }

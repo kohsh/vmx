@@ -56,6 +56,7 @@ private: /* Methods */
 private: /* Members */
     std::recursive_mutex m_mutex;
     std::atomic<bool> m_bDestroyed{false};
+    std::atomic<bool> m_bLoggedFallbackName{false};
     AudioDeviceID m_deviceId = kAudioObjectUnknown;
     UInt32 m_outputChannelCount = 0;
     std::string m_uid;

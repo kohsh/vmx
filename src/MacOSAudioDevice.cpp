@@ -4,6 +4,7 @@
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
+#include <exception>
 #include <utility>
 #include <vector>
 
@@ -33,6 +34,8 @@ MacOSAudioDevice::MacOSAudioDevice(
     else
     {
         m_uid = std::to_string(m_deviceId);
+        logMessage(LogLevel::Info, "MacOSAudioDevice",
+            "Could not read UID for CoreAudio device " + m_uid + "; falling back to numeric device ID");
     }
 
     refreshName();
@@ -54,8 +57,15 @@ MacOSAudioDevice::MacOSAudioDevice(
         {
             onPropertyChanged(numberAddresses, addresses);
         }
+        catch (const std::exception &e)
+        {
+            logMessage(LogLevel::Info, "MacOSAudioDevice",
+                "Unexpected exception in property listener for device '" + getName() + "' (" + m_uid + "): " + e.what());
+        }
         catch (...)
         {
+            logMessage(LogLevel::Info, "MacOSAudioDevice",
+                "Unexpected unknown exception in property listener for device '" + getName() + "' (" + m_uid + ")");
         }
     });
 
@@ -104,9 +114,17 @@ MacOSAudioDevice::registerListenerIfPresent(const AudioObjectPropertyAddress &ad
         return;
     }
 
-    if (AudioObjectAddPropertyListenerBlock(m_deviceId, &address, m_listenerQueue, m_propertyListenerBlock) == noErr)
+    const OSStatus status = AudioObjectAddPropertyListenerBlock(
+        m_deviceId, &address, m_listenerQueue, m_propertyListenerBlock);
+    if (status == noErr)
     {
         m_registeredListeners.push_back(address);
+    }
+    else
+    {
+        logMessage(LogLevel::Info, "MacOSAudioDevice",
+            "Failed to register property listener (selector " + std::to_string(address.mSelector) +
+            ") for device '" + getName() + "' (" + m_uid + "): OSStatus " + std::to_string(status));
     }
 }
 
@@ -302,10 +320,16 @@ MacOSAudioDevice::refreshName()
     LOCK_GUARD(m_mutex);
     if (auto name = macos::getStringProperty(m_deviceId, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal))
     {
+        m_bLoggedFallbackName.store(false, std::memory_order_relaxed);
         updateName(*name);
     }
     else
     {
+        if (!m_bLoggedFallbackName.exchange(true, std::memory_order_relaxed))
+        {
+            logMessage(LogLevel::Info, "MacOSAudioDevice",
+                "Could not read name for CoreAudio device " + m_uid + "; falling back to device UID");
+        }
         updateName(m_uid);
     }
 }
@@ -350,10 +374,12 @@ MacOSAudioDevice::changeVolume(float volume)
 {
     LOCK_GUARD(m_mutex);
     const Float32 clamped = static_cast<Float32>(std::clamp(volume, 0.0f, 1.0f));
+    bool bFoundSettable = false;
     bool bApplied = false;
 
     if (macos::isPropertySettable(m_deviceId, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput))
     {
+        bFoundSettable = true;
         const OSStatus status = macos::setPropertyData(
             m_deviceId, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput, clamped);
         bApplied = (status == noErr);
@@ -364,6 +390,7 @@ MacOSAudioDevice::changeVolume(float volume)
     }
     else if (macos::isPropertySettable(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput))
     {
+        bFoundSettable = true;
         const OSStatus status = macos::setPropertyData(
             m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, clamped);
         bApplied = (status == noErr);
@@ -378,6 +405,7 @@ MacOSAudioDevice::changeVolume(float volume)
         {
             if (macos::isPropertySettable(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, ch))
             {
+                bFoundSettable = true;
                 const OSStatus status = macos::setPropertyData(
                     m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, clamped, ch);
                 if (status == noErr)
@@ -392,6 +420,12 @@ MacOSAudioDevice::changeVolume(float volume)
         }
     }
 
+    if (!bFoundSettable)
+    {
+        logMessage(LogLevel::Info, "MacOSAudioDevice",
+            "Device '" + getName() + "' (" + m_uid + ") does not expose a settable volume control; volume change ignored");
+    }
+
     const float actualVolume = readVolume();
     m_cachedVolume.store(actualVolume, std::memory_order_relaxed);
     updateVolume(actualVolume);
@@ -403,10 +437,12 @@ MacOSAudioDevice::changeMute(bool bMuted)
 {
     LOCK_GUARD(m_mutex);
     const UInt32 muteVal = bMuted ? 1u : 0u;
+    bool bFoundSettable = false;
     bool bApplied = false;
 
     if (macos::isPropertySettable(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput))
     {
+        bFoundSettable = true;
         const OSStatus status = macos::setPropertyData(
             m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, muteVal);
         bApplied = (status == noErr);
@@ -421,6 +457,7 @@ MacOSAudioDevice::changeMute(bool bMuted)
         {
             if (macos::isPropertySettable(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, ch))
             {
+                bFoundSettable = true;
                 const OSStatus status = macos::setPropertyData(
                     m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, muteVal, ch);
                 if (status == noErr)
@@ -433,6 +470,12 @@ MacOSAudioDevice::changeMute(bool bMuted)
                 }
             }
         }
+    }
+
+    if (!bFoundSettable)
+    {
+        logMessage(LogLevel::Info, "MacOSAudioDevice",
+            "Device '" + getName() + "' (" + m_uid + ") does not expose a settable mute control; mute change ignored");
     }
 
     const bool actualMuted = readMute();

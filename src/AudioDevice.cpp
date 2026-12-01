@@ -1,5 +1,6 @@
 /* ==== Application Includes =============================================== */
 #include <vmx/AudioDevice.h>
+#include <vmx/Log.h>
 #include "NotificationDispatcher.h"
 #include "ObserverUtils.h"
 
@@ -30,6 +31,7 @@ AudioDevice::addObserver
 {
     if (!pObserver)
     {
+        logMessage(LogLevel::Info, "AudioDevice", "Ignoring null observer registration");
         return;
     }
 

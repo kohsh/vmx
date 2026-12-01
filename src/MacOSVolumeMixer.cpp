@@ -1,8 +1,10 @@
 /* ==== Application Includes =============================================== */
 #include "MacOSVolumeMixer.h"
 #include "MacOSProcessTap.h"
+#include <vmx/Log.h>
 
 /* ==== Standard Library Includes ========================================== */
+#include <exception>
 #include <map>
 #include <set>
 #include <string>
@@ -32,7 +34,7 @@ MacOSVolumeMixer::MacOSVolumeMixer()
         kAudioObjectPropertyScopeGlobal,
         kAudioObjectPropertyElementMain
     };
-    (void)AudioObjectSetPropertyData(
+    const OSStatus runLoopStatus = AudioObjectSetPropertyData(
         kAudioObjectSystemObject,
         &runLoopAddress,
         0,
@@ -40,6 +42,12 @@ MacOSVolumeMixer::MacOSVolumeMixer()
         sizeof(runLoop),
         &runLoop
     );
+    if (runLoopStatus != noErr)
+    {
+        logMessage(LogLevel::Info, "MacOSVolumeMixer",
+            "Failed to detach CoreAudio HAL run loop (OSStatus " + std::to_string(runLoopStatus) +
+            "); property notifications may require an active CFRunLoop");
+    }
 
     m_listenerQueue = dispatch_queue_create("com.vmx.macos.mixer", DISPATCH_QUEUE_SERIAL);
     m_systemListenerBlock = Block_copy(^(UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses)
@@ -52,8 +60,15 @@ MacOSVolumeMixer::MacOSVolumeMixer()
         {
             onSystemPropertyChanged(numberAddresses, addresses);
         }
+        catch (const std::exception &e)
+        {
+            logMessage(LogLevel::Info, "MacOSVolumeMixer",
+                std::string("Unexpected exception in system property listener: ") + e.what());
+        }
         catch (...)
         {
+            logMessage(LogLevel::Info, "MacOSVolumeMixer",
+                "Unexpected unknown exception in system property listener");
         }
     });
     m_processListenerBlock = Block_copy(^(UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses)
@@ -66,8 +81,15 @@ MacOSVolumeMixer::MacOSVolumeMixer()
         {
             onProcessPropertyChanged(numberAddresses, addresses);
         }
+        catch (const std::exception &e)
+        {
+            logMessage(LogLevel::Info, "MacOSVolumeMixer",
+                std::string("Unexpected exception in process property listener: ") + e.what());
+        }
         catch (...)
         {
+            logMessage(LogLevel::Info, "MacOSVolumeMixer",
+                "Unexpected unknown exception in process property listener");
         }
     });
 
@@ -84,10 +106,24 @@ MacOSVolumeMixer::MacOSVolumeMixer()
     {
         if (AudioObjectHasProperty(kAudioObjectSystemObject, &address))
         {
-            if (AudioObjectAddPropertyListenerBlock(kAudioObjectSystemObject, &address, m_listenerQueue, m_systemListenerBlock) == noErr)
+            const OSStatus status = AudioObjectAddPropertyListenerBlock(
+                kAudioObjectSystemObject, &address, m_listenerQueue, m_systemListenerBlock);
+            if (status == noErr)
             {
                 m_registeredSystemListeners.push_back(address);
             }
+            else
+            {
+                logMessage(LogLevel::Info, "MacOSVolumeMixer",
+                    "Failed to register CoreAudio system listener (selector " +
+                    std::to_string(address.mSelector) + "): OSStatus " + std::to_string(status));
+            }
+        }
+        else if (address.mSelector != kAudioHardwarePropertyProcessObjectList)
+        {
+            logMessage(LogLevel::Info, "MacOSVolumeMixer",
+                "CoreAudio system property (selector " + std::to_string(address.mSelector) +
+                ") is unavailable; live updates for it will be disabled");
         }
     }
 }
@@ -206,6 +242,29 @@ MacOSVolumeMixer::refreshDevices()
         }
     }
 
+    if (currentOutputIds.empty())
+    {
+        if (!m_bLoggedNoOutputDevices.exchange(true, std::memory_order_relaxed))
+        {
+            logMessage(LogLevel::Info, "MacOSVolumeMixer", "No active CoreAudio output devices found");
+        }
+    }
+    else
+    {
+        m_bLoggedNoOutputDevices.store(false, std::memory_order_relaxed);
+        if (defaultDeviceId == kAudioObjectUnknown)
+        {
+            if (!m_bLoggedNoDefaultDevice.exchange(true, std::memory_order_relaxed))
+            {
+                logMessage(LogLevel::Info, "MacOSVolumeMixer", "No default CoreAudio output device is currently set");
+            }
+        }
+        else
+        {
+            m_bLoggedNoDefaultDevice.store(false, std::memory_order_relaxed);
+        }
+    }
+
     std::vector<std::shared_ptr<MacOSAudioDevice>> removedDevices;
     std::vector<std::string> removedDeviceUids;
     std::vector<AudioDeviceID> devicesToCreate;
@@ -298,6 +357,11 @@ MacOSVolumeMixer::refreshProcesses()
 {
     if (!macos::hasProperty(kAudioObjectSystemObject, kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal))
     {
+        if (!m_bLoggedProcessListUnavailable.exchange(true, std::memory_order_relaxed))
+        {
+            logMessage(LogLevel::Info, "MacOSVolumeMixer",
+                "CoreAudio process object list property is unavailable; per-app audio session discovery and control are disabled");
+        }
         return;
     }
 
@@ -402,7 +466,14 @@ MacOSVolumeMixer::refreshProcesses()
     {
         if (AudioObjectHasProperty(procId, &procDevicesAddress))
         {
-            (void)AudioObjectAddPropertyListenerBlock(procId, &procDevicesAddress, m_listenerQueue, m_processListenerBlock);
+            const OSStatus status = AudioObjectAddPropertyListenerBlock(
+                procId, &procDevicesAddress, m_listenerQueue, m_processListenerBlock);
+            if (status != noErr)
+            {
+                logMessage(LogLevel::Info, "MacOSVolumeMixer",
+                    "Failed to register device routing listener for process object " +
+                    std::to_string(procId) + ": OSStatus " + std::to_string(status));
+            }
         }
     }
 }

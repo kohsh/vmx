@@ -3,6 +3,7 @@
 /* ==== VMX Includes ======================================================= */
 #include <vmx/AudioDevice.h>
 #include <vmx/AudioSession.h>
+#include <vmx/Log.h>
 
 /* ==== Standard Library Includes ========================================== */
 #include <condition_variable>
@@ -101,6 +102,11 @@ public:
         if (SUCCEEDED(hr))
         {
             m_bCoInitialized = true;
+        }
+        else if (hr != RPC_E_CHANGED_MODE)
+        {
+            logMessage(LogLevel::Info, "WindowsUtils",
+                std::format("CoInitializeEx(COINIT_MULTITHREADED) failed: hr=0x{:x}", static_cast<unsigned>(hr)));
         }
     }
 
@@ -251,7 +257,10 @@ inline AudioSession::State fromAudioSessionState(AudioSessionState state)
         case AudioSessionStateInactive: return AudioSession::State::Inactive;
         case AudioSessionStateActive:   return AudioSession::State::Active;
         case AudioSessionStateExpired:  return AudioSession::State::Expired;
-        default:                        return AudioSession::State::Unknown;
+        default:
+            logMessage(LogLevel::Info, "WindowsUtils",
+                std::format("Encountered unknown Windows AudioSessionState value: {}", static_cast<int>(state)));
+            return AudioSession::State::Unknown;
     }
 }
 
@@ -263,7 +272,10 @@ inline AudioDevice::State fromDeviceState(DWORD state)
         case DEVICE_STATE_DISABLED:   return AudioDevice::State::Disabled;
         case DEVICE_STATE_NOTPRESENT: return AudioDevice::State::NotPresent;
         case DEVICE_STATE_UNPLUGGED:  return AudioDevice::State::Unplugged;
-        default:                      return AudioDevice::State::Unknown;
+        default:
+            logMessage(LogLevel::Info, "WindowsUtils",
+                std::format("Encountered unknown Windows device state value: 0x{:x}", static_cast<unsigned>(state)));
+            return AudioDevice::State::Unknown;
     }
 }
 

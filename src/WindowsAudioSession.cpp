@@ -4,6 +4,7 @@
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
+#include <exception>
 #include <iterator>
 #include <vector>
 
@@ -32,6 +33,9 @@ std::string windowName(unsigned int processId, bool bSystemsSoundSession)
     ScopedHandle handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId));
     if (!handle)
     {
+        logMessage(LogLevel::Info, "WindowsAudioSession",
+            std::format("Could not open process {} to resolve display name (Win32 error {}); falling back to session identifier",
+                processId, GetLastError()));
         return "";
     }
 
@@ -39,12 +43,16 @@ std::string windowName(unsigned int processId, bool bSystemsSoundSession)
     DWORD len = static_cast<DWORD>(imagePath.size());
     while (!QueryFullProcessImageNameW(handle.get(), 0, imagePath.data(), &len))
     {
-        if (GetLastError() == ERROR_INSUFFICIENT_BUFFER && imagePath.size() < 32768)
+        const DWORD lastError = GetLastError();
+        if (lastError == ERROR_INSUFFICIENT_BUFFER && imagePath.size() < 32768)
         {
             imagePath.resize(imagePath.size() * 2, L'\0');
             len = static_cast<DWORD>(imagePath.size());
             continue;
         }
+        logMessage(LogLevel::Info, "WindowsAudioSession",
+            std::format("Could not query image path for process {} (Win32 error {}); falling back to session identifier",
+                processId, lastError));
         return "";
     }
 
@@ -227,6 +235,8 @@ WindowsAudioSession::changeVolume
     LOCK_GUARD(m_mutex);
     if (!m_pSimpleAudioVolume.get())
     {
+        logMessage(LogLevel::Info, "WindowsAudioSession",
+            std::format("Cannot change volume for session '{}': simple audio volume interface unavailable", m_id));
         return false;
     }
 
@@ -251,6 +261,8 @@ WindowsAudioSession::changeMute
     LOCK_GUARD(m_mutex);
     if (!m_pSimpleAudioVolume.get())
     {
+        logMessage(LogLevel::Info, "WindowsAudioSession",
+            std::format("Cannot change mute for session '{}': simple audio volume interface unavailable", m_id));
         return false;
     }
 
@@ -274,7 +286,18 @@ WindowsAudioSession::peakSample()
     HRESULT hr = m_pAudioMeterInformation->GetPeakValue(&peak);
     if (FAILED(hr))
     {
+        if (!m_bLoggedPeakFailure)
+        {
+            m_bLoggedPeakFailure = true;
+            logMessage(LogLevel::Info, "WindowsAudioSession",
+                std::format("GetPeakValue failed for session '{}': hr=0x{:x}; reporting 0.0 peak",
+                    m_id, static_cast<unsigned>(hr)));
+        }
         peak = 0.0f;
+    }
+    else
+    {
+        m_bLoggedPeakFailure = false;
     }
     updatePeakSample(peak);
 }
@@ -348,8 +371,16 @@ CAudioSessionEvents::OnDisplayNameChanged
         m_parent.updateName(name.empty() ? m_parent.m_id : name);
         return S_OK;
     }
+    catch (const std::exception &e)
+    {
+        logMessage(LogLevel::Info, "WindowsAudioSession",
+            std::string("Unexpected exception in CAudioSessionEvents::OnDisplayNameChanged: ") + e.what());
+        return E_FAIL;
+    }
     catch (...)
     {
+        logMessage(LogLevel::Info, "WindowsAudioSession",
+            "Unexpected unknown exception in CAudioSessionEvents::OnDisplayNameChanged");
         return E_FAIL;
     }
 }
@@ -368,8 +399,16 @@ CAudioSessionEvents::OnIconPathChanged
         m_parent.updateIconPath(NewIconPath ? win::utf8Encode(NewIconPath) : "");
         return S_OK;
     }
+    catch (const std::exception &e)
+    {
+        logMessage(LogLevel::Info, "WindowsAudioSession",
+            std::string("Unexpected exception in CAudioSessionEvents::OnIconPathChanged: ") + e.what());
+        return E_FAIL;
+    }
     catch (...)
     {
+        logMessage(LogLevel::Info, "WindowsAudioSession",
+            "Unexpected unknown exception in CAudioSessionEvents::OnIconPathChanged");
         return E_FAIL;
     }
 }
@@ -389,8 +428,16 @@ CAudioSessionEvents::OnSimpleVolumeChanged
         m_parent.updateMute(NewMute);
         return S_OK;
     }
+    catch (const std::exception &e)
+    {
+        logMessage(LogLevel::Info, "WindowsAudioSession",
+            std::string("Unexpected exception in CAudioSessionEvents::OnSimpleVolumeChanged: ") + e.what());
+        return E_FAIL;
+    }
     catch (...)
     {
+        logMessage(LogLevel::Info, "WindowsAudioSession",
+            "Unexpected unknown exception in CAudioSessionEvents::OnSimpleVolumeChanged");
         return E_FAIL;
     }
 }
@@ -440,8 +487,16 @@ CAudioSessionEvents::OnStateChanged
         m_parent.updateState(win::fromAudioSessionState(NewState));
         return S_OK;
     }
+    catch (const std::exception &e)
+    {
+        logMessage(LogLevel::Info, "WindowsAudioSession",
+            std::string("Unexpected exception in CAudioSessionEvents::OnStateChanged: ") + e.what());
+        return E_FAIL;
+    }
     catch (...)
     {
+        logMessage(LogLevel::Info, "WindowsAudioSession",
+            "Unexpected unknown exception in CAudioSessionEvents::OnStateChanged");
         return E_FAIL;
     }
 }
