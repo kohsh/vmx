@@ -7,6 +7,7 @@ endif()
 add_library(vmx_core
     AudioDevice.cpp
     AudioSession.cpp
+    Log.cpp
     NotificationDispatcher.cpp
     NotificationDispatcher.h
     ObserverUtils.h
@@ -16,6 +17,7 @@ add_library(vmx_core
     SessionStateCache.h
     ${include_dir}/vmx/AudioDevice.h
     ${include_dir}/vmx/AudioSession.h
+    ${include_dir}/vmx/Log.h
     ${include_dir}/vmx/VolumeMixer.h
     $<$<PLATFORM_ID:Windows>:
        WindowsAudioDevice.cpp

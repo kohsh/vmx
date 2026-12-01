@@ -1,5 +1,6 @@
 /* ==== Application Includes =============================================== */
 #include "MacOSAudioSession.h"
+#include <vmx/Log.h>
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
@@ -107,6 +108,7 @@ MacOSAudioSession::MacOSAudioSession(
     m_processTap = MacOSProcessTap::create(m_processObjectId, targetDeviceId, targetDeviceUid);
     if (!m_processTap || !m_processTap->isActive())
     {
+        logMessage(LogLevel::Warning, "MacOSAudioSession", "Process tap unavailable for session " + m_id + "; session controls will be read-only");
         updateControlCapability(ControlCapability::Unsupported);
     }
     else

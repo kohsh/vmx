@@ -2,13 +2,16 @@
 
 /* ==== Application Includes =============================================== */
 #include "NotificationDispatcher.h"
+#include <vmx/Log.h>
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -74,8 +77,13 @@ dispatchToObservers(
                     {
                         fn(*sptr);
                     }
+                    catch (const std::exception &e)
+                    {
+                        logMessage(LogLevel::Error, "Observer", std::string("Uncaught exception in observer callback: ") + e.what());
+                    }
                     catch (...)
                     {
+                        logMessage(LogLevel::Error, "Observer", "Unknown exception in observer callback");
                     }
                 }
             }

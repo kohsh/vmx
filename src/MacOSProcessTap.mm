@@ -1,6 +1,7 @@
 /* ==== Application Includes =============================================== */
 #include "AudioDsp.h"
 #include "MacOSProcessTap.h"
+#include <vmx/Log.h>
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
@@ -407,10 +408,12 @@ MacOSProcessTap::handleDeviceConfigurationChange()
 
     if (!isDeviceAlive(m_targetDeviceId))
     {
+        logMessage(LogLevel::Info, "MacOSProcessTap", "Target output device went offline; stopping tap for process " + std::to_string(m_processObjectId));
         stopLocked();
         return;
     }
 
+    logMessage(LogLevel::Debug, "MacOSProcessTap", "Restarting process tap after device configuration change for process " + std::to_string(m_processObjectId));
     const bool wantInterception =
         m_bAudioObserved.load(std::memory_order_relaxed) && needsInterception();
 
@@ -554,6 +557,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
             OSStatus status = AudioHardwareCreateProcessTap(tapDescription, &createdTapId);
             if (status != noErr || createdTapId == kAudioObjectUnknown)
             {
+                logMessage(LogLevel::Warning, "MacOSProcessTap", "AudioHardwareCreateProcessTap failed with OSStatus " + std::to_string(status));
                 return false;
             }
             m_tapId = createdTapId;
@@ -562,6 +566,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
             if (getStreamFormat(m_tapId, kAudioTapPropertyFormat, kAudioObjectPropertyScopeGlobal, tapAsbd) &&
                 !isFloat32LinearPcm(tapAsbd))
             {
+                logMessage(LogLevel::Warning, "MacOSProcessTap", "Tap stream format is not 32-bit float LinearPCM; aborting tap startup");
                 stopLocked();
                 return false;
             }
@@ -616,6 +621,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
             );
             if (status != noErr || createdAggId == kAudioObjectUnknown)
             {
+                logMessage(LogLevel::Error, "MacOSProcessTap", "AudioHardwareCreateAggregateDevice failed with OSStatus " + std::to_string(status));
                 stopLocked();
                 return false;
             }
@@ -625,6 +631,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
             if (getStreamFormat(m_aggregateDeviceId, kAudioDevicePropertyStreamFormat, kAudioObjectPropertyScopeOutput, outputAsbd) &&
                 !isFloat32LinearPcm(outputAsbd))
             {
+                logMessage(LogLevel::Warning, "MacOSProcessTap", "Aggregate output stream format is not 32-bit float LinearPCM; aborting tap startup");
                 stopLocked();
                 return false;
             }
@@ -637,6 +644,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
             );
             if (status != noErr || m_ioProcId == nullptr)
             {
+                logMessage(LogLevel::Error, "MacOSProcessTap", "AudioDeviceCreateIOProcID failed with OSStatus " + std::to_string(status));
                 stopLocked();
                 return false;
             }
@@ -644,6 +652,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
             status = AudioDeviceStart(m_aggregateDeviceId, m_ioProcId);
             if (status != noErr)
             {
+                logMessage(LogLevel::Error, "MacOSProcessTap", "AudioDeviceStart failed with OSStatus " + std::to_string(status));
                 stopLocked();
                 return false;
             }
@@ -656,6 +665,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
     else
     {
         (void)bMuteWhenTapped;
+        logMessage(LogLevel::Info, "MacOSProcessTap", "CoreAudio process taps require macOS 14.2 or later");
         return false;
     }
 }

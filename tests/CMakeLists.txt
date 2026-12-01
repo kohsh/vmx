@@ -21,6 +21,7 @@ add_executable(vmx_tests
     VolumeMixerTest.cpp
     PeriodicWorkThreadTest.cpp
     AudioDspTest.cpp
+    LogTest.cpp
     SessionStateCacheTest.cpp
     ConcurrencyStressTest.cpp
 )

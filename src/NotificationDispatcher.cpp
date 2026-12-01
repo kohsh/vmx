@@ -1,7 +1,9 @@
 /* ==== Application Includes =============================================== */
 #include "NotificationDispatcher.h"
+#include <vmx/Log.h>
 
 /* ==== Standard Library Includes ========================================== */
+#include <exception>
 #include <utility>
 
 namespace vmx
@@ -83,8 +85,13 @@ NotificationDispatcher::run()
         {
             task();
         }
+        catch (const std::exception &e)
+        {
+            logMessage(LogLevel::Error, "NotificationDispatcher", std::string("Uncaught exception in queued task: ") + e.what());
+        }
         catch (...)
         {
+            logMessage(LogLevel::Error, "NotificationDispatcher", "Unknown exception in queued task");
         }
     }
 }

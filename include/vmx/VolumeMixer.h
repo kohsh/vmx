@@ -3,6 +3,7 @@
 /* ==== VMX Includes ======================================================= */
 #include <vmx/AudioDevice.h>
 #include <vmx/AudioSession.h>
+#include <vmx/Log.h>
 
 /* ==== Standard Library Includes ========================================== */
 #include <chrono>

@@ -1,7 +1,9 @@
 /* ==== Application Includes =============================================== */
 #include "WindowsVolumeMixer.h"
+#include <vmx/Log.h>
 
 /* ==== Standard Library Includes ========================================== */
+#include <exception>
 #include <memory>
 #include <string>
 #include <vector>
@@ -227,8 +229,13 @@ WindowsVolumeMixer::peakSample()
         {
             device->peakSample();
         }
+        catch (const std::exception &e)
+        {
+            logMessage(LogLevel::Debug, "WindowsVolumeMixer", std::string("Device peakSample failed: ") + e.what());
+        }
         catch (...)
         {
+            logMessage(LogLevel::Debug, "WindowsVolumeMixer", "Device peakSample failed with unknown exception");
         }
     }
 }

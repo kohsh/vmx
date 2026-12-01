@@ -1,8 +1,10 @@
 /* ==== Application Includes =============================================== */
 #include "WindowsAudioDevice.h"
+#include <vmx/Log.h>
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
+#include <exception>
 #include <utility>
 #include <vector>
 
@@ -216,8 +218,13 @@ WindowsAudioDevice::killSession
             it->second->markForDeletion();
         }
     }
+    catch (const std::exception &e)
+    {
+        logMessage(LogLevel::Warning, "WindowsAudioDevice", std::string("killSession failed: ") + e.what());
+    }
     catch (...)
     {
+        logMessage(LogLevel::Warning, "WindowsAudioDevice", "killSession failed with unknown exception");
     }
 }
 
@@ -235,6 +242,7 @@ WindowsAudioDevice::peakSample()
             HRESULT hr = m_pAudioMeterInformation->GetPeakValue(&peak);
             if (FAILED(hr))
             {
+                logMessage(LogLevel::Debug, "WindowsAudioDevice", std::format("Device GetPeakValue failed: hr=0x{:x}", static_cast<unsigned>(hr)));
                 peak = 0.0f;
             }
         }
@@ -254,8 +262,13 @@ WindowsAudioDevice::peakSample()
         {
             session->peakSample();
         }
+        catch (const std::exception &e)
+        {
+            logMessage(LogLevel::Debug, "WindowsAudioDevice", std::string("Session peakSample failed: ") + e.what());
+        }
         catch (...)
         {
+            logMessage(LogLevel::Debug, "WindowsAudioDevice", "Session peakSample failed with unknown exception");
         }
     }
 }
