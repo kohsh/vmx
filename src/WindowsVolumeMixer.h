@@ -28,6 +28,8 @@ public: /* Virtual Methods */
     virtual void setPeakSamplingPeriod(std::chrono::milliseconds period) override;
 
 private: /* Methods */
+    std::string queryDefaultRenderDeviceId();
+    void tryAddRenderDevice(LPCWSTR pwstrDeviceId);
     void peakSample();
 
 private: /* Members */

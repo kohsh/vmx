@@ -108,6 +108,106 @@ WindowsVolumeMixer::setPeakSamplingPeriod
     m_peakSamplingThread.changePeriod(period);
 }
 
+std::string
+WindowsVolumeMixer::queryDefaultRenderDeviceId()
+{
+    if (!m_pMMDeviceEnumerator.get())
+    {
+        return "";
+    }
+
+    IMMDevice *pDefaultDeviceRaw = nullptr;
+    HRESULT hr = m_pMMDeviceEnumerator->GetDefaultAudioEndpoint(eRender, eConsole, &pDefaultDeviceRaw);
+    SmartComPtr<IMMDevice> pDefaultMMDevice(pDefaultDeviceRaw, false);
+    if (FAILED(hr) || !pDefaultMMDevice.get())
+    {
+        return "";
+    }
+
+    LPWSTR wstring = nullptr;
+    hr = pDefaultMMDevice->GetId(&wstring);
+    if (FAILED(hr) || !wstring)
+    {
+        return "";
+    }
+
+    std::string defaultDeviceId = win::utf8Encode(wstring);
+    CoTaskMemFree(wstring);
+    return defaultDeviceId;
+}
+
+void
+WindowsVolumeMixer::tryAddRenderDevice(LPCWSTR pwstrDeviceId)
+{
+    if (!pwstrDeviceId || !m_pMMDeviceEnumerator.get())
+    {
+        return;
+    }
+
+    CoInitializer com{};
+    const std::string deviceId = win::utf8Encode(pwstrDeviceId);
+    if (deviceId.empty())
+    {
+        return;
+    }
+
+    {
+        LOCK_GUARD(m_mutex);
+        if (m_audioDevicesMirror.contains(deviceId))
+        {
+            return;
+        }
+    }
+
+    IMMDevice *pMMDeviceRaw = nullptr;
+    HRESULT hr = m_pMMDeviceEnumerator->GetDevice(pwstrDeviceId, &pMMDeviceRaw);
+    SmartComPtr<IMMDevice> pMMDevice(pMMDeviceRaw, false);
+    if (FAILED(hr) || !pMMDevice.get())
+    {
+        return;
+    }
+
+    void *endpointPtr = nullptr;
+    hr = pMMDevice->QueryInterface(__uuidof(IMMEndpoint), &endpointPtr);
+    SmartComPtr<IMMEndpoint> pEndpoint(static_cast<IMMEndpoint*>(endpointPtr), false);
+    if (FAILED(hr) || !pEndpoint.get())
+    {
+        return;
+    }
+
+    EDataFlow dataFlow = eCapture;
+    if (FAILED(pEndpoint->GetDataFlow(&dataFlow)) || dataFlow != eRender)
+    {
+        return;
+    }
+
+    DWORD deviceState = 0;
+    if (FAILED(pMMDevice->GetState(&deviceState)) || deviceState != DEVICE_STATE_ACTIVE)
+    {
+        return;
+    }
+
+    const std::string defaultDeviceId = queryDefaultRenderDeviceId();
+    const bool bDefaultDevice = (!defaultDeviceId.empty() && deviceId == defaultDeviceId);
+
+    auto pWindowsAudioDevice = std::make_shared<WindowsAudioDevice>(pMMDevice.get(), bDefaultDevice);
+
+    std::shared_ptr<WindowsAudioDevice> duplicateDevice;
+    {
+        LOCK_GUARD(m_mutex);
+        const auto result = m_audioDevicesMirror.emplace(pWindowsAudioDevice->getId(), pWindowsAudioDevice);
+        if (result.second)
+        {
+            addDevice(pWindowsAudioDevice->getId(), pWindowsAudioDevice);
+        }
+        else
+        {
+            duplicateDevice = std::move(pWindowsAudioDevice);
+        }
+    }
+    duplicateDevice.reset();
+}
+
 void
 WindowsVolumeMixer::peakSample()
 {
@@ -217,8 +317,20 @@ CMMNotificationClient::OnDeviceAdded
     LPCWSTR pwstrDeviceId
 )
 {
-    (void)pwstrDeviceId;
-    return S_OK;
+    if (!pwstrDeviceId)
+    {
+        return S_OK;
+    }
+
+    try
+    {
+        m_parent.tryAddRenderDevice(pwstrDeviceId);
+        return S_OK;
+    }
+    catch (...)
+    {
+        return E_FAIL;
+    }
 }
 
 HRESULT STDMETHODCALLTYPE
@@ -234,14 +346,20 @@ CMMNotificationClient::OnDeviceRemoved
 
     try
     {
-        LOCK_GUARD(m_parent.m_mutex);
-        std::string deviceId = win::utf8Encode(pwstrDeviceId);
-
-        if (m_parent.m_audioDevicesMirror.contains(deviceId))
+        std::shared_ptr<WindowsAudioDevice> removedDevice;
         {
-            m_parent.m_audioDevicesMirror.erase(deviceId);
+            LOCK_GUARD(m_parent.m_mutex);
+            std::string deviceId = win::utf8Encode(pwstrDeviceId);
+
+            auto it = m_parent.m_audioDevicesMirror.find(deviceId);
+            if (it != m_parent.m_audioDevicesMirror.end())
+            {
+                removedDevice = std::move(it->second);
+                m_parent.m_audioDevicesMirror.erase(it);
+            }
+            m_parent.removeDevice(deviceId);
         }
-        m_parent.removeDevice(deviceId);
+        removedDevice.reset();
 
         return S_OK;
     }
@@ -265,12 +383,41 @@ CMMNotificationClient::OnDeviceStateChanged
 
     try
     {
-        LOCK_GUARD(m_parent.m_mutex);
-        std::string deviceId = win::utf8Encode(pwstrDeviceId);
+        const std::string deviceId = win::utf8Encode(pwstrDeviceId);
 
-        if (m_parent.m_audioDevicesMirror.contains(deviceId))
+        if (dwNewState == DEVICE_STATE_ACTIVE)
         {
-            m_parent.m_audioDevicesMirror[deviceId]->updateState(win::fromDeviceState(dwNewState));
+            bool bAlreadyTracked = false;
+            {
+                LOCK_GUARD(m_parent.m_mutex);
+                auto it = m_parent.m_audioDevicesMirror.find(deviceId);
+                if (it != m_parent.m_audioDevicesMirror.end())
+                {
+                    it->second->updateState(win::fromDeviceState(dwNewState));
+                    bAlreadyTracked = true;
+                }
+            }
+
+            if (!bAlreadyTracked)
+            {
+                m_parent.tryAddRenderDevice(pwstrDeviceId);
+            }
+        }
+        else
+        {
+            std::shared_ptr<WindowsAudioDevice> removedDevice;
+            {
+                LOCK_GUARD(m_parent.m_mutex);
+                auto it = m_parent.m_audioDevicesMirror.find(deviceId);
+                if (it != m_parent.m_audioDevicesMirror.end())
+                {
+                    it->second->updateState(win::fromDeviceState(dwNewState));
+                    removedDevice = std::move(it->second);
+                    m_parent.m_audioDevicesMirror.erase(it);
+                    m_parent.removeDevice(deviceId);
+                }
+            }
+            removedDevice.reset();
         }
 
         return S_OK;
@@ -288,9 +435,13 @@ CMMNotificationClient::OnPropertyValueChanged
     const PROPERTYKEY key
 )
 {
-    (void)key;
-
     if (!pwstrDeviceId)
+    {
+        return S_OK;
+    }
+
+    if (!IsEqualGUID(key.fmtid, PKEY_Device_DeviceDesc.fmtid) ||
+        key.pid != PKEY_Device_DeviceDesc.pid)
     {
         return S_OK;
     }
@@ -300,11 +451,12 @@ CMMNotificationClient::OnPropertyValueChanged
         LOCK_GUARD(m_parent.m_mutex);
         std::string deviceId = win::utf8Encode(pwstrDeviceId);
 
-        if (m_parent.m_audioDevicesMirror.contains(deviceId))
+        auto it = m_parent.m_audioDevicesMirror.find(deviceId);
+        if (it != m_parent.m_audioDevicesMirror.end())
         {
             CoInitializer com{};
             ScopedPropVariant varString;
-            HRESULT hr = m_parent.m_audioDevicesMirror[deviceId]->m_pPropertyStore->GetValue(PKEY_Device_DeviceDesc, varString.ptr());
+            HRESULT hr = it->second->m_pPropertyStore->GetValue(PKEY_Device_DeviceDesc, varString.ptr());
             if (FAILED(hr))
             {
                 return hr;
@@ -312,7 +464,7 @@ CMMNotificationClient::OnPropertyValueChanged
             if (varString.get().vt == VT_LPWSTR && varString.get().pwszVal != nullptr)
             {
                 std::string name = win::utf8Encode(varString.get().pwszVal);
-                m_parent.m_audioDevicesMirror[deviceId]->updateName(name);
+                it->second->updateName(name);
             }
         }
         return S_OK;
