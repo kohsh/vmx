@@ -13,7 +13,8 @@ C++20 Volume Mixer Library for Windows and macOS.
 - **Audio device discovery & control**: enumerate output devices, detect default device changes, adjust master volume and mute, and monitor peak levels
 - **Per-application audio session control**: observe active audio sessions per device, read process metadata (name, icon path, PID), adjust per-session volume and mute, and sample peak levels
 - **Ordered, thread-safe observer & pull APIs**: FIFO notification delivery via a shared `NotificationDispatcher` alongside thread-safe synchronous getters (`getVolume()`, `isMuted()`, `getDevices()`, `getSessions()`, etc.)
-- **Interactive terminal example**: cross-platform FTXUI mixer UI in `examples/ftxui-observer`
+- **Diagnostic logging hook**: thread-safe `vmx::setLogHandler()` callback (`Debug`, `Info`, `Warning`, `Error`) for backend diagnostics, OS errors, and observer exceptions, with lock-free fast-path when unset
+- **Interactive terminal example**: cross-platform FTXUI mixer UI with a live diagnostic log panel in `examples/ftxui-observer`
 
 ## Operating systems
 - **Windows** (WASAPI / Core Audio APIs)
@@ -24,14 +25,22 @@ On macOS 14.2+, per-application volume, mute, and peak metering use CoreAudio pr
 - Embed an `Info.plist` containing `NSAudioCaptureUsageDescription` (see `examples/ftxui-observer/Info.plist`) and sign the binary (ad-hoc signing works for local builds).
 - Grant permission under **System Settings → Privacy & Security → Screen & System Audio Recording** when prompted.
 - Until authorization is observed, `vmx` monitors taps passively (`CATapUnmuted`) so applications are never accidentally silenced, and exposes live permission state via `AudioSession::getControlCapability()` / `AudioSession::canControlVolume()` and `Observer::onControlCapabilityChange()`.
+- Once authorization is confirmed, process taps remain active across pauses and volume adjustments (`0%–100%`) so playback resumes and transitions smoothly without audio glitches.
 
 ## Documentation
 
-Include `<vmx/VolumeMixer.h>` (which also pulls in `<vmx/AudioDevice.h>` and `<vmx/AudioSession.h>`), create a mixer instance with `vmx::createVolumeMixer()`, and attach observers or query state synchronously:
+Include `<vmx/VolumeMixer.h>` (which also pulls in `<vmx/AudioDevice.h>`, `<vmx/AudioSession.h>`, and `<vmx/Log.h>`), create a mixer instance with `vmx::createVolumeMixer()`, and attach observers or query state synchronously:
 
 ```cpp
 #include <vmx/VolumeMixer.h>
 #include <chrono>
+#include <iostream>
+
+// Optional: receive backend diagnostic logs (pass nullptr to disable)
+vmx::setLogHandler([](vmx::LogLevel level, const std::string &component, const std::string &message)
+{
+    std::cerr << "[" << component << "] " << message << "\n";
+});
 
 auto mixer = vmx::createVolumeMixer();
 mixer->setPeakSamplingPeriod(std::chrono::milliseconds(100));
@@ -42,10 +51,15 @@ for (const auto &[deviceId, weakDevice] : mixer->getDevices())
     if (auto device = weakDevice.lock())
     {
         float vol = device->getVolume();
-        device->changeVolume(vol);
+        if (!device->changeVolume(vol))
+        {
+            // Returns false on OS failure or unsupported control (details logged via setLogHandler)
+        }
     }
 }
 ```
+
+`changeVolume()` and `changeMute()` on both `AudioDevice` and `AudioSession` return `bool` (`false` on OS failure or unsupported control) and emit diagnostics via `vmx::setLogHandler()` rather than throwing. All public headers include Doxygen API documentation.
 
 For reactive updates, implement `vmx::VolumeMixer::Observer`, `vmx::AudioDevice::Observer`, and `vmx::AudioSession::Observer`, and register them with `addObserver(observer, /*bNotifyNow=*/true)`. See [`examples/ftxui-observer`](examples/ftxui-observer) for a complete interactive example.
 
@@ -79,6 +93,23 @@ target_link_libraries(your_target PRIVATE vmx::core)
 ```
 
 ## Building examples & tests
+
+Using CMake presets ([`CMakePresets.json`](CMakePresets.json)) — available presets are `dev`, `release`, `asan` (ASan + UBSan), and `tsan` (ThreadSanitizer):
+```sh
+cmake --preset dev
+cmake --build --preset dev --parallel
+ctest --preset dev
+```
+
+To run the sanitizer test suites (`asan` or `tsan`):
+```sh
+cmake --preset asan
+cmake --build --preset asan --parallel
+ctest --preset asan
+```
+*(Pass `-DVMX_BUILD_EXAMPLES=ON` when configuring `asan` or `tsan` to also build `vmx_example_ftxui_observer` with sanitizer instrumentation.)*
+
+Or configure manually without presets:
 ```sh
 cmake -S . -B build -DVMX_BUILD_EXAMPLES=ON -DVMX_BUILD_TESTS=ON
 cmake --build build --parallel
