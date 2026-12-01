@@ -21,22 +21,25 @@ namespace vmx::test
 
 inline void flushDispatcher()
 {
-    auto dispatcher = NotificationDispatcher::acquire();
-    std::mutex mutex;
-    std::condition_variable cv;
-    bool done = false;
-
-    dispatcher->enqueue([&]()
+    struct FlushState
     {
-        {
-            std::lock_guard<std::mutex> lock(mutex);
-            done = true;
-        }
-        cv.notify_one();
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool done = false;
+    };
+
+    auto dispatcher = NotificationDispatcher::acquire();
+    auto state = std::make_shared<FlushState>();
+
+    dispatcher->enqueue([state]()
+    {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->done = true;
+        state->cv.notify_one();
     });
 
-    std::unique_lock<std::mutex> lock(mutex);
-    ASSERT_TRUE(cv.wait_for(lock, std::chrono::seconds(2), [&]() { return done; }));
+    std::unique_lock<std::mutex> lock(state->mutex);
+    ASSERT_TRUE(state->cv.wait_for(lock, std::chrono::seconds(2), [&]() { return state->done; }));
 }
 
 class FakeAudioSession : public AudioSession
