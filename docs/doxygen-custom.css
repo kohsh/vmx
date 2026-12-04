@@ -1,55 +1,75 @@
-/* Custom styling for vmx Doxygen documentation (Public API & Internal Views) */
+/* Theme-aware custom components for vmx documentation (light + dark mode) */
 
 .vmx-scope-banner {
-    padding: 0.9rem 1.15rem;
-    margin: 0.75rem 0 1.25rem 0;
-    border-radius: 6px;
-    border-left: 4px solid #2b6cb0;
-    background-color: #ebf4ff;
-    color: #1a365d;
-    line-height: 1.5;
+    padding: 0.95rem 1.2rem;
+    margin: 0.75rem 0 1.4rem 0;
+    border-radius: var(--border-radius-medium);
+    border-left: 4px solid var(--note-color-dark);
+    background-color: var(--note-color);
+    color: var(--note-color-darker);
+    line-height: 1.55;
 }
 
 .vmx-scope-banner strong {
-    color: #1a365d;
+    color: var(--note-color-darker);
+}
+
+.vmx-scope-banner code {
+    background-color: var(--section-code-background, rgba(0, 0, 0, 0.08));
+    border-radius: 4px;
+    padding: 0.1rem 0.35rem;
 }
 
 .vmx-scope-banner a {
     font-weight: 600;
+    color: var(--primary-color);
 }
 
 .vmx-scope-banner-internal {
-    border-left-color: #9b2c2c;
-    background-color: #fff5f5;
-    color: #63171b;
+    border-left-color: var(--warning-color-dark);
+    background-color: var(--warning-color);
+    color: var(--warning-color-darker);
 }
 
 .vmx-scope-banner-internal strong {
-    color: #63171b;
+    color: var(--warning-color-darker);
 }
 
 .vmx-nav-cards {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.9rem;
-    margin: 1rem 0 1.4rem 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 1rem;
+    margin: 1.15rem 0 1.6rem 0;
 }
 
 .vmx-nav-card {
-    flex: 1 1 220px;
-    padding: 0.85rem 1rem;
-    border: 1px solid #cbd5e0;
-    border-radius: 6px;
-    background-color: #f7fafc;
+    display: block;
+    padding: 1rem 1.15rem;
+    border: 1px solid var(--separator-color);
+    border-radius: var(--border-radius-medium);
+    background-color: var(--side-nav-background);
+    box-shadow: var(--box-shadow);
+    text-decoration: none !important;
+    transition: border-color 0.15s ease, transform 0.15s ease;
 }
 
-.vmx-nav-card h3 {
-    margin: 0 0 0.35rem 0;
-    font-size: 1rem;
+.vmx-nav-card:hover {
+    border-color: var(--primary-color);
+    transform: translateY(-1px);
 }
 
-.vmx-nav-card p {
+.vmx-nav-card-title {
+    display: block;
+    margin: 0 0 0.4rem 0;
+    font-size: 1.02rem;
+    font-weight: 600;
+    color: var(--primary-color);
+}
+
+.vmx-nav-card-desc {
+    display: block;
     margin: 0;
     font-size: 0.92rem;
-    color: #2d3748;
+    line-height: 1.45;
+    color: var(--page-foreground-color);
 }

@@ -44,11 +44,16 @@ FILE_PATTERNS          = *.h *.md *.dox
 RECURSIVE              = NO
 IMAGE_PATH             = examples/ftxui-observer
 
-# HTML output & navigation
+# HTML output & navigation (styled with doxygen-awesome-css v2.5.0)
 GENERATE_HTML          = YES
-HTML_EXTRA_STYLESHEET  = docs/doxygen-custom.css
+HTML_HEADER            = docs/theme/header.html
+HTML_EXTRA_STYLESHEET  = docs/theme/doxygen-awesome.css \
+                         docs/doxygen-custom.css
+HTML_EXTRA_FILES       = docs/theme/doxygen-awesome-darkmode-toggle.js
+HTML_COLORSTYLE        = LIGHT
 GENERATE_TREEVIEW      = YES
 DISABLE_INDEX          = NO
+FULL_SIDEBAR           = NO
 SEARCHENGINE           = YES
 GENERATE_LATEX         = NO
 GENERATE_MAN           = NO

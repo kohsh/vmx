@@ -1,36 +1,39 @@
 # vmx — Internal Implementation Documentation
 
+@htmlonly
 <div class="vmx-scope-banner vmx-scope-banner-internal">
   <strong>Scope: Internal Implementation (<code>src/</code> + <code>include/vmx/</code>)</strong><br/>
   You are viewing contributor-facing internal implementation documentation for <code>vmx</code>.
-  Headers under <code>src/</code> are private, are not installed, and may change without notice.
-  <br/>
+  Headers under <code>src/</code> are private, are not installed, and may change without notice.<br/>
   Looking for the consumer library API? Return to
   <a href="../index.html">&larr; Public Library API Documentation</a>
 </div>
+@endhtmlonly
 
 This documentation covers the complete internal design of `vmx`: the cross-platform runtime
 infrastructure, real-time audio DSP primitives, macOS CoreAudio / Process Tap backend, and Windows
 WASAPI / COM backend, alongside the public interfaces they implement.
 
+@htmlonly
 <div class="vmx-nav-cards">
-  <div class="vmx-nav-card">
-    <h3><a href="internal_architecture.html">Internal Architecture</a></h3>
-    <p>Threading model, lock discipline, macOS process-tap lifecycle, and Windows COM callback safety.</p>
-  </div>
-  <div class="vmx-nav-card">
-    <h3><a href="group__internal__impl.html">Internal Modules</a></h3>
-    <p>Browse Core Infrastructure, macOS Backend, and Windows Backend classes and helpers.</p>
-  </div>
-  <div class="vmx-nav-card">
-    <h3><a href="testing_and_ci.html">Testing &amp; CI Strategy</a></h3>
-    <p>Unit test architecture, sanitizer verification, consumer smoke tests, and GitHub Actions.</p>
-  </div>
-  <div class="vmx-nav-card">
-    <h3><a href="../index.html">&larr; Public API View</a></h3>
-    <p>Clean consumer-only view restricted to installed <code>&lt;vmx/*.h&gt;</code> headers.</p>
-  </div>
+  <a class="vmx-nav-card" href="internal_architecture.html">
+    <span class="vmx-nav-card-title">Internal Architecture</span>
+    <span class="vmx-nav-card-desc">Threading model, lock discipline, macOS process-tap lifecycle, and Windows COM callback safety.</span>
+  </a>
+  <a class="vmx-nav-card" href="group__internal__impl.html">
+    <span class="vmx-nav-card-title">Internal Modules</span>
+    <span class="vmx-nav-card-desc">Browse Core Infrastructure, macOS Backend, and Windows Backend classes and helpers.</span>
+  </a>
+  <a class="vmx-nav-card" href="testing_and_ci.html">
+    <span class="vmx-nav-card-title">Testing &amp; CI Strategy</span>
+    <span class="vmx-nav-card-desc">Unit test architecture, sanitizer verification, consumer smoke tests, and GitHub Actions.</span>
+  </a>
+  <a class="vmx-nav-card" href="../index.html">
+    <span class="vmx-nav-card-title">&larr; Public API View</span>
+    <span class="vmx-nav-card-desc">Clean consumer-only view restricted to installed <code>&lt;vmx/*.h&gt;</code> headers.</span>
+  </a>
 </div>
+@endhtmlonly
 
 ---
 

@@ -1,32 +1,35 @@
 # vmx — Public C++20 API Documentation
 
+@htmlonly
 <div class="vmx-scope-banner">
   <strong>Scope: Public Library Interface (<code>include/vmx/</code>)</strong><br/>
   You are viewing the stable consumer API for <code>vmx</code>. Internal backend classes and
-  implementation details are intentionally excluded from this view.
-  <br/>
+  implementation details are intentionally excluded from this view.<br/>
   Looking for contributor docs? Switch to
   <a href="internal/index.html">Internal Implementation Documentation &rarr;</a>
 </div>
+@endhtmlonly
 
 **vmx** (*Volume Mixer*) is a cross-platform C++20 library for discovering audio output devices,
 monitoring and controlling master and per-application audio sessions, and sampling peak levels on
 **Windows (WASAPI)** and **macOS (CoreAudio / Process Taps)** without leaking OS headers to consumers.
 
+@htmlonly
 <div class="vmx-nav-cards">
-  <div class="vmx-nav-card">
-    <h3><a href="group__public__api.html">Public API Reference</a></h3>
-    <p>Stable headers, classes, observer interfaces, and logging hooks under <code>&lt;vmx/*.h&gt;</code>.</p>
-  </div>
-  <div class="vmx-nav-card">
-    <h3><a href="testing_and_ci.html">Testing &amp; CI Strategy</a></h3>
-    <p>Unit test suites, ASan/UBSan/TSan presets, packaging smoke test, and GitHub Actions workflows.</p>
-  </div>
-  <div class="vmx-nav-card">
-    <h3><a href="internal/index.html">Internal Implementation Docs</a></h3>
-    <p>Separate documentation view covering <code>src/</code> core infrastructure, DSP, macOS, and Windows backends.</p>
-  </div>
+  <a class="vmx-nav-card" href="group__public__api.html">
+    <span class="vmx-nav-card-title">Public API Reference</span>
+    <span class="vmx-nav-card-desc">Stable headers, classes, observer interfaces, and logging hooks under <code>&lt;vmx/*.h&gt;</code>.</span>
+  </a>
+  <a class="vmx-nav-card" href="testing_and_ci.html">
+    <span class="vmx-nav-card-title">Testing &amp; CI Strategy</span>
+    <span class="vmx-nav-card-desc">Unit test suites, ASan/UBSan/TSan presets, packaging smoke test, and GitHub Actions workflows.</span>
+  </a>
+  <a class="vmx-nav-card" href="internal/index.html">
+    <span class="vmx-nav-card-title">Internal Implementation Docs &rarr;</span>
+    <span class="vmx-nav-card-desc">Separate contributor view covering <code>src/</code> core infrastructure, DSP, macOS, and Windows backends.</span>
+  </a>
 </div>
+@endhtmlonly
 
 ---
 

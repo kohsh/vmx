@@ -24,7 +24,7 @@ COLLABORATION_GRAPH    = NO
 INCLUDE_GRAPH          = NO
 INCLUDED_BY_GRAPH      = NO
 
-# Cool blue accent to visually distinguish Public API from Internal Docs
-HTML_COLORSTYLE_HUE    = 215
-HTML_COLORSTYLE_SAT    = 100
-HTML_COLORSTYLE_GAMMA  = 80
+# Cool blue accent matching doxygen-awesome-css defaults for Public API
+HTML_COLORSTYLE_HUE    = 209
+HTML_COLORSTYLE_SAT    = 255
+HTML_COLORSTYLE_GAMMA  = 113

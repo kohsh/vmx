@@ -1,0 +1,21 @@
+/* Accent color override for the Internal Implementation documentation view */
+
+html {
+    --primary-color: #c05621;
+    --primary-dark-color: #9c4221;
+    --primary-light-color: #ed8936;
+}
+
+@media (prefers-color-scheme: dark) {
+    html:not(.light-mode) {
+        --primary-color: #ed8936;
+        --primary-dark-color: #f6ad55;
+        --primary-light-color: #9c4221;
+    }
+}
+
+html.dark-mode {
+    --primary-color: #ed8936;
+    --primary-dark-color: #f6ad55;
+    --primary-light-color: #9c4221;
+}
