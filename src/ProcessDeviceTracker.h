@@ -24,8 +24,14 @@ namespace vmx
  * while the process stays alive keeps its process tap armed so resuming
  * playback does not leak unattenuated audio frames.
  *
+ * Factored into a platform-independent template header so pause retention,
+ * default-device migration, and exit cleanup are verified deterministically in
+ * `tests/ProcessDeviceTrackerTest.cpp` across all platforms.
+ *
  * @tparam ProcessId Identifier type for audio processes (e.g. `AudioObjectID`).
  * @tparam DeviceId  Identifier type for output devices (e.g. `AudioDeviceID`).
+ * @see @ref macos_architecture
+ * @see @ref testing_and_ci
  */
 template <typename ProcessId, typename DeviceId>
 class ProcessDeviceTracker

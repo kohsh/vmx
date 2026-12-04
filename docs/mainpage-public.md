@@ -21,15 +21,47 @@ monitoring and controlling master and per-application audio sessions, and sampli
     <span class="vmx-nav-card-desc">Stable headers, classes, observer interfaces, and logging hooks under <code>&lt;vmx/*.h&gt;</code>.</span>
   </a>
   <a class="vmx-nav-card" href="testing_and_ci.html">
-    <span class="vmx-nav-card-title">Testing &amp; CI Strategy</span>
-    <span class="vmx-nav-card-desc">Unit test suites, ASan/UBSan/TSan presets, packaging smoke test, and GitHub Actions workflows.</span>
+    <span class="vmx-nav-card-title">Testing Boundaries &amp; CI</span>
+    <span class="vmx-nav-card-desc">Unit test boundaries, ASan/UBSan/TSan presets, packaging smoke test, and GitHub Actions workflows.</span>
   </a>
   <a class="vmx-nav-card" href="internal/index.html">
     <span class="vmx-nav-card-title">Internal Implementation Docs &rarr;</span>
-    <span class="vmx-nav-card-desc">Separate contributor view covering <code>src/</code> core infrastructure, DSP, macOS, and Windows backends.</span>
+    <span class="vmx-nav-card-desc">Contributor deep dives covering core infrastructure, DSP, macOS CoreAudio, and Windows WASAPI internals.</span>
   </a>
 </div>
 @endhtmlonly
+
+---
+
+## Public Object Model & Ownership
+
+@dot "Public vmx object hierarchy, ownership semantics, and pull/push consumer interaction"
+digraph PublicApiModel {
+    rankdir=LR;
+    bgcolor="white";
+    pad=0.25;
+    ranksep=0.55;
+    nodesep=0.45;
+    fontname="Helvetica,Arial,sans-serif";
+    node [shape=box, style="rounded,filled", fontname="Helvetica,Arial,sans-serif", fontsize=10, penwidth=1.3];
+    edge [fontname="Helvetica,Arial,sans-serif", fontsize=9, color="#4b5563"];
+
+    app     [label="Your Application\nCalls vmx::createVolumeMixer()\nOwns unique_ptr<VolumeMixer>", fillcolor="#f8fafc", color="#334155", fontcolor="#0f172a"];
+    mixer   [label="vmx::VolumeMixer\ngetDevices() -> map<id, weak_ptr>\nsetPeakSamplingPeriod(ms)\naddObserver() / removeObserver()", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
+    device  [label="vmx::AudioDevice\ngetName() / isDefault() / getState()\ngetVolume() / isMuted() / getPeak()\nchangeVolume() / changeMute()\ngetSessions() -> map<id, weak_ptr>", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
+    session [label="vmx::AudioSession\ngetName() / getProcessId() / getState()\ngetVolume() / isMuted() / getPeak()\ngetControlCapability() / canControlVolume()\nchangeVolume() / changeMute()", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
+    obs     [label="User Observers\nVolumeMixer::Observer\nAudioDevice::Observer\nAudioSession::Observer\n(Held via weak_ptr; FIFO async)", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+    log     [label="vmx::setLogHandler()\nOptional diagnostic sink\n(Debug / Info / Warning / Error)", fillcolor="#ecfdf5", color="#047857", fontcolor="#064e3b"];
+
+    app -> mixer [label="unique_ptr"];
+    mixer -> device [label="owns shared_ptr\nexposes weak_ptr"];
+    device -> session [label="owns shared_ptr\nexposes weak_ptr"];
+    mixer -> obs [style=dashed, label="FIFO async"];
+    device -> obs [style=dashed, label="FIFO async"];
+    session -> obs [style=dashed, label="FIFO async"];
+    app -> log [style=dotted, label="optional hook"];
+}
+@enddot
 
 ---
 
@@ -132,5 +164,5 @@ target_link_libraries(your_target PRIVATE vmx::core)
 
 ## Related Pages
 
-- @ref testing_and_ci — Unit test suites, sanitizer presets, packaging smoke tests, and CI workflows
-- [Internal Implementation Documentation](internal/index.html) — Architecture, DSP, macOS CoreAudio, and Windows WASAPI internals
+- @ref testing_and_ci — Test boundaries, sanitizer presets, packaging smoke tests, and CI workflows
+- [Internal Implementation Documentation](internal/index.html) — Core architecture, macOS CoreAudio/ProcessTap, and Windows WASAPI/COM deep dives

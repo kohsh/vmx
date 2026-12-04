@@ -128,3 +128,42 @@ tr.groupHeader + tr td.ititle {
     line-height: 1.48;
     color: var(--page-foreground-color);
 }
+
+/* Framed Graphviz diagram containers (light + dark mode) */
+div.dotgraph {
+    margin: 1.25rem 0 1.65rem 0;
+    padding: 0.9rem 1rem 0.75rem 1rem;
+    border: 1px solid var(--separator-color);
+    border-radius: var(--border-radius-medium);
+    background-color: var(--page-background-color);
+    text-align: center;
+    overflow-x: auto;
+}
+
+div.dotgraph iframe,
+div.dotgraph object,
+div.dotgraph img {
+    display: block;
+    margin: 0 auto;
+    max-width: 100%;
+}
+
+div.dotgraph div.caption {
+    margin-top: 0.65rem;
+    font-size: 0.88rem;
+    font-weight: 500;
+    color: var(--page-secondary-foreground-color);
+    text-align: center;
+}
+
+@media (prefers-color-scheme: dark) {
+    html:not(.light-mode) div.contents .dotgraph img,
+    html:not(.light-mode) div.contents .dotgraph object {
+        filter: brightness(89%) hue-rotate(180deg) invert();
+    }
+}
+
+html.dark-mode div.contents .dotgraph img,
+html.dark-mode div.contents .dotgraph object {
+    filter: brightness(89%) hue-rotate(180deg) invert();
+}

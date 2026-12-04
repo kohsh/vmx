@@ -3,7 +3,8 @@
  * @brief Private implementation headers under `src/` (not installed for library consumers).
  *
  * Types and utilities in this group are internal to `vmx` and may change without notice
- * between releases.
+ * between releases. See @ref internal_architecture, @ref macos_architecture, and
+ * @ref windows_architecture for design rationales, threading contracts, and diagrams.
  */
 
 /**
@@ -11,16 +12,37 @@
  * @ingroup internal_impl
  * @brief Platform-independent internal building blocks: async FIFO dispatch, observer
  *        deduplication, periodic polling, real-time DSP, session caching, and process tracking.
+ *
+ * Components in this module follow the "Humble Object" pattern: stateful logic, DSP math,
+ * and synchronization primitives are isolated from OS APIs so they can be exhaustively
+ * verified on Linux, macOS, and Windows under ASan/UBSan and TSan.
+ *
+ * @see @ref internal_architecture
+ * @see @ref testing_and_ci
  */
 
 /**
  * @defgroup internal_macos macOS Backend (CoreAudio)
  * @ingroup internal_impl
  * @brief macOS CoreAudio HAL and macOS 14.2+ CoreAudio Process Tap implementation.
+ *
+ * Adapts CoreAudio's low-level HAL and TCC-gated Process Taps onto the `vmx` object model
+ * via detached HAL run-loop delivery, serial GCD queues, 3-tier volume/mute fallbacks,
+ * synthetic device peak aggregation, `ProcessDeviceTracker` pause retention,
+ * `SessionStateCache` persistence, and real-time `AudioDeviceIOProc` gain ramping.
+ *
+ * @see @ref macos_architecture
  */
 
 /**
  * @defgroup internal_windows Windows Backend (WASAPI)
  * @ingroup internal_impl
  * @brief Windows WASAPI / MMDevice API and COM callback adapter implementation.
+ *
+ * Adapts Windows Core Audio / WASAPI COM interfaces onto the `vmx` object model via
+ * active-render endpoint filtering, apartment-safe `CoInitializer` and RAII COM wrappers,
+ * exception-firewalled COM callback adapters, PE version-resource display name fallbacks,
+ * and two-phase dormant session teardown on `QueuedWorkThread`.
+ *
+ * @see @ref windows_architecture
  */

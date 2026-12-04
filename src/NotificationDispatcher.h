@@ -27,6 +27,9 @@ namespace vmx
  *
  * Uncaught exceptions thrown by queued tasks are caught and reported through
  * `vmx::logMessage()` so one misbehaving callback cannot stall or terminate the worker.
+ *
+ * @see @ref internal_architecture
+ * @see @ref testing_and_ci
  */
 class NotificationDispatcher
 {

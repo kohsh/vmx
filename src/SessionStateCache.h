@@ -31,6 +31,11 @@ struct SessionSettings
  *
  * Lookups prefer an exact PID match and fall back to an application key (such as a macOS
  * bundle identifier or resolved application name) when a new process instance appears.
+ * Factored out of the macOS backend so lookup precedence and multi-threaded contention
+ * are verified in `tests/SessionStateCacheTest.cpp` across all platforms.
+ *
+ * @see @ref macos_architecture
+ * @see @ref testing_and_ci
  */
 class SessionStateCache
 {

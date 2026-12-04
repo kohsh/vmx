@@ -9,6 +9,8 @@ HTML_OUTPUT            = html/internal
 
 INPUT                  = docs/mainpage-internal.md \
                          docs/architecture.md \
+                         docs/macos-architecture.md \
+                         docs/windows-architecture.md \
                          docs/testing-and-ci.md \
                          docs/groups-public.dox \
                          docs/groups-internal.dox \

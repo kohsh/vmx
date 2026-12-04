@@ -1,55 +1,154 @@
-# Testing & CI Strategy {#testing_and_ci}
+# Testing Boundaries & CI Strategy {#testing_and_ci}
 
 `vmx` uses a layered verification strategy designed to validate behavioral contracts, real-time DSP
-correctness, concurrency safety, downstream CMake packaging, and documentation hygiene across all
-supported platforms—without requiring physical audio hardware or interactive OS permissions in CI.
+correctness, stateful OS-adaptation logic, concurrency safety, downstream CMake packaging, and
+documentation hygiene across all supported platforms—without requiring physical audio hardware or
+interactive OS permissions in CI.
 
 ---
 
-## 1. Testing Philosophy & Architecture
+## 1. Architectural Test Boundaries (The "Humble Object" Strategy)
 
-Audio backends interact directly with OS services (CoreAudio HAL, macOS TCC permissions, Windows
-WASAPI/COM) that are unavailable or non-deterministic on headless CI runners. To achieve high
-confidence and rapid feedback, `vmx` factors all non-trivial stateful logic, DSP math, observer
-dispatch, and threading primitives into platform-independent units that are exhaustively tested on
-**Linux, macOS, and Windows**:
+Audio backends interact directly with OS services (CoreAudio HAL, macOS TCC System Audio Recording
+permissions, real-time `AudioDeviceIOProc` callbacks, and Windows WASAPI/COM endpoints) that are
+unavailable, non-deterministic, or interactively gated on headless CI runners.
 
-1. **Deterministic unit & state-machine tests (`unit` label)**: Powered by **GoogleTest / GoogleMock**
-   (`v1.18.0`, fetched via CMake `FetchContent`), compiled with warnings treated as errors
-   (`-Wall -Wextra -Wpedantic -Werror -Wshadow` on GCC/Clang, `/W4 /WX` on MSVC) and a 15-second
-   per-test timeout.
-2. **Test doubles & synchronization barrier (`tests/TestHelpers.h`)**:
-   - `FakeVolumeMixer`, `FakeAudioDevice`, and `FakeAudioSession` exercise the exact production
-     base-class implementations via their protected subclass hooks.
-   - `MockMixerObserver`, `MockDeviceObserver`, and `MockSessionObserver` verify callback ordering,
-     argument values, and call counts via GoogleMock.
-   - `flushDispatcher()` enqueues a barrier task on the shared `NotificationDispatcher` and waits
-     for completion, making asynchronous FIFO callback tests completely deterministic (no brittle
-     `sleep()` calls).
-3. **Sanitizer & concurrency stress testing**: Multi-threaded stress suites execute under both
-   **AddressSanitizer + UndefinedBehaviorSanitizer (`asan`)** and **ThreadSanitizer (`tsan`)** to
-   catch data races, lock-order inversions, and lifetime bugs.
-4. **End-to-end downstream consumer packaging test (`packaging` label)**: Installs `vmx` into an
-   isolated staging prefix and builds/runs an external CMake project using
-   `find_package(vmx CONFIG REQUIRED)` and `target_link_libraries(... PRIVATE vmx::core)`.
+Rather than relying on brittle OS mocks or leaving complex backend behavior untested, `vmx` applies
+the **Humble Object** pattern: every non-trivial algorithm, state machine, DSP routine, cache,
+observer engine, and worker primitive is factored out of the OS adapter layer into pure,
+platform-independent C++20 units that compile and execute deterministically on **Linux, macOS, and
+Windows**. Only the thinnest possible OS API glue sits outside the automated unit-test boundary.
+
+@dot "Test boundary map: what is verified by unit tests, platform-conditional tests, packaging tests, and interactive verification"
+digraph TestBoundaries {
+    rankdir=TB;
+    bgcolor="white";
+    pad=0.25;
+    ranksep=0.55;
+    nodesep=0.35;
+    fontname="Helvetica,Arial,sans-serif";
+    node [shape=box, style="rounded,filled", fontname="Helvetica,Arial,sans-serif", fontsize=10, penwidth=1.3];
+    edge [fontname="Helvetica,Arial,sans-serif", fontsize=9, color="#4b5563"];
+
+    subgraph cluster_z1 {
+        label="Zone 1: Cross-Platform Automated Unit & Stress Tests (Linux, macOS, Windows + ASan/UBSan + TSan)";
+        style="rounded,filled";
+        fillcolor="#fffbeb";
+        color="#b45309";
+        fontcolor="#451a03";
+        fontsize=11;
+
+        t_base   [label="AudioSessionTest / AudioDeviceTest /\nVolumeMixerTest / ConcurrencyStressTest\n(via Fake* + Mock* + flushDispatcher())", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
+        t_infra  [label="NotificationDispatcherTest\nPeriodicWorkThreadTest\nLogTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
+        t_algos  [label="AudioDspTest\nProcessDeviceTrackerTest\nSessionStateCacheTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
+
+        p_base   [label="Production Base Classes & ObserverUtils\nVolumeMixer / AudioDevice / AudioSession\nfloatNearlyEqual(1e-4f) + weak_ptr pruning", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
+        p_infra  [label="Production Core Runtime\nNotificationDispatcher (FIFO singleton)\nPeriodicWorkThread (0ms / steady_clock)\nLog (lock-free fast path)", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+        p_algos  [label="Extracted Backend Logic (Humble Objects)\nAudioDsp (real-time gain ramp & upmix)\nProcessDeviceTracker (macOS pause retention)\nSessionStateCache (PID + appKey persistence)", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+
+        t_base -> p_base [label="verifies"];
+        t_infra -> p_infra [label="verifies"];
+        t_algos -> p_algos [label="verifies"];
+    }
+
+    subgraph cluster_z2 {
+        label="Zone 2: Platform-Conditional Seam (macOS CI) & Zone 3: Downstream Packaging Seam (All OSes)";
+        style="rounded,filled";
+        fillcolor="#f4fdf9";
+        color="#047857";
+        fontcolor="#064e3b";
+        fontsize=11;
+
+        t_mac_seam [label="LogTest (#ifdef __APPLE__)\nMacOSAudioSession(kAudioObjectUnknown)\nVerifies graceful tap fallback -> Unsupported", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
+        t_pkg      [label="Packaging.FindPackageConsumerSmoke\ncmake --install -> find_package(vmx CONFIG)\nVerifies exported headers (no OS leaks),\nlink flags (CoreAudio / Version.lib), SmokeSession", fillcolor="#ecfdf5", color="#047857", fontcolor="#064e3b"];
+    }
+
+    subgraph cluster_z4 {
+        label="Zone 4: Live OS Hardware & Permission Seam (Outside Headless CI - Verified via examples/ftxui-observer)";
+        style="rounded,filled";
+        fillcolor="#f8fafc";
+        color="#4b5563";
+        fontcolor="#1f2937";
+        fontsize=11;
+
+        os_mac [label="Live macOS CoreAudio HAL & TCC\nAudioHardwareCreateProcessTap / AggregateDevice\nReal AudioDeviceIOProc / Hardware DACs / Hot-Plug", style="filled,dashed", fillcolor="#f3f4f6", color="#4b5563", fontcolor="#1f2937"];
+        os_win [label="Live Windows WASAPI / COM\nIMMDeviceEnumerator / IAudioSessionManager2\nISimpleAudioVolume / IAudioMeterInformation / Hot-Plug", style="filled,dashed", fillcolor="#f3f4f6", color="#4b5563", fontcolor="#1f2937"];
+    }
+
+    p_algos -> os_mac [style=dotted, label="thin OS adapter glue"];
+    p_infra -> os_win [style=dotted, label="thin OS adapter glue"];
+    p_base -> t_pkg [style=dotted, label="installed ABI"];
+    p_base -> t_mac_seam [style=dotted];
+}
+@enddot
+
+### How Test Doubles Exercise Production Code (`tests/TestHelpers.h`)
+Rather than introducing virtual mock layers inside the library, `VolumeMixer`, `AudioDevice`, and
+`AudioSession` expose their exact backend contract through **protected subclass hooks**
+(`addDevice()`, `removeDevice()`, `addSession()`, `removeSession()`, and `update*()`).
+
+`tests/TestHelpers.h` subclasses those production base classes directly:
+- **`FakeVolumeMixer`, `FakeAudioDevice`, and `FakeAudioSession`** sit at the exact same
+  inheritance seam as `MacOS*` and `Windows*`, driving the real base-class mutexes, `ObserverUtils`
+  change suppression, weak-observer pruning, and the real process-wide `NotificationDispatcher`.
+- **`MockMixerObserver`, `MockDeviceObserver`, and `MockSessionObserver`** use GoogleMock
+  (`InSequence`, `EXPECT_CALL`, `Throw`) to assert exact delivery order, arguments, call counts,
+  and exception isolation.
+- **`flushDispatcher()` synchronization barrier** acquires the shared `NotificationDispatcher`,
+  enqueues a lightweight completion task behind all prior notifications, and waits on a
+  `std::condition_variable` (up to 2 seconds). Because the dispatcher is strictly FIFO, returning
+  from `flushDispatcher()` guarantees every previously enqueued observer callback has finished
+  executing—making asynchronous callback tests 100% deterministic with zero `sleep()` flakes.
+
+@dot "Test harness seam: Fake* subclasses drive production base classes and NotificationDispatcher deterministically"
+digraph TestDoubleSeam {
+    rankdir=LR;
+    bgcolor="white";
+    pad=0.25;
+    ranksep=0.5;
+    nodesep=0.4;
+    fontname="Helvetica,Arial,sans-serif";
+    node [shape=box, style="rounded,filled", fontname="Helvetica,Arial,sans-serif", fontsize=10, penwidth=1.3];
+    edge [fontname="Helvetica,Arial,sans-serif", fontsize=9, color="#4b5563"];
+
+    test_case [label="GoogleTest Case\n(Test Thread)", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
+    fakes     [label="FakeVolumeMixer\nFakeAudioDevice\nFakeAudioSession\n(Test Doubles)", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
+    prod_base [label="Production Base Classes\nVolumeMixer / AudioDevice / AudioSession\n+ ObserverUtils (m_mutex, floatNearlyEqual)", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
+    prod_disp [label="Production NotificationDispatcher\n(Real FIFO Worker Thread)", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+    mocks     [label="Mock*Observer (GoogleMock)\nInSequence / EXPECT_CALL / Throw", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
+    barrier   [label="flushDispatcher() Barrier\nEnqueues sentinel task &\nwaits on condition_variable", fillcolor="#ecfdf5", color="#047857", fontcolor="#064e3b"];
+
+    test_case -> fakes [label="trigger state &\ntopology changes"];
+    fakes -> prod_base [label="protected update*()\nadd*() / remove*()"];
+    prod_base -> prod_disp [label="enqueue FIFO\nobserver tasks"];
+    prod_disp -> mocks [label="invoke callbacks\non worker thread"];
+    test_case -> barrier [label="sync point"];
+    barrier -> prod_disp [label="enqueue sentinel\nbehind all events"];
+    prod_disp -> barrier [label="signal done", style=dashed, color="#047857"];
+}
+@enddot
 
 ---
 
-## 2. Test Suite Coverage
+## 2. Test Suite Coverage Matrix
 
-| Test Suite | File | Scope & Key Invariants Verified |
-| :--- | :--- | :--- |
-| **AudioSession** | `tests/AudioSessionTest.cpp` | Synchronous getters, `bNotifyNow` snapshot ordering, observer deduplication, `removeObserver`, exception isolation between observers, float epsilon jitter suppression with exact `0.0f`/`1.0f` boundary preservation, `ControlCapability` transitions |
-| **AudioDevice** | `tests/AudioDeviceTest.cpp` | Synchronous getters, session snapshot map (`std::weak_ptr`), initial observer snapshots, session add/remove lifecycle, volume/peak epsilon filtering |
-| **VolumeMixer** | `tests/VolumeMixerTest.cpp` | Initial device snapshots on `addObserver(..., true)`, device arrival/removal notifications, observer removal |
-| **NotificationDispatcher** | `tests/NotificationDispatcherTest.cpp` | Strict FIFO execution order, exception recovery without stalling the worker, shared `acquire()` singleton lifecycle |
-| **PeriodicWorkThread** | `tests/PeriodicWorkThreadTest.cpp` | `0ms` paused behavior, dynamic period changes (pause/resume), clean `stop()` preventing further invocations |
-| **AudioDsp** | `tests/AudioDspTest.cpp` | `stepGain()` linear ramping & target snapping, `measurePeak()` on planar & interleaved buffers, mono-to-stereo upmix, smooth ramp to mute, cross-layout interleaved/planar conversions |
-| **ProcessDeviceTracker** | `tests/ProcessDeviceTrackerTest.cpp` | Ignoring idle unattached processes, retaining last-known device on pause/detach, dropping exited processes, migrating retained paused processes on default-device change, pruning unplugged devices, explicit output device switching |
-| **SessionStateCache** | `tests/SessionStateCacheTest.cpp` | Default fallback settings, PID precedence over app-key fallback, app-key restore for new PIDs, independent volume/mute updates, multi-threaded concurrent read/write safety |
-| **Log** | `tests/LogTest.cpp` | Delivery to registered `LogHandler`, swallowing exceptions from user handlers, `Error` logging on throwing observers, `Info` logging on null observer registration and unavailable macOS process taps |
-| **ConcurrencyStress** | `tests/ConcurrencyStressTest.cpp` | Parallel session state updates/reads/observer churn and parallel mixer/device topology churn under heavy contention (primary target for TSan/ASan) |
-| **Consumer Smoke** | `tests/consumer_smoke/` + `tests/run_consumer_smoke.cmake` | `cmake --install`, exported `vmxConfig.cmake` / `vmxTargets.cmake`, header visibility without OS header leakage, linking `vmx::core` and platform frameworks/libraries |
+All GoogleTest suites are compiled with warnings treated as errors (`-Wall -Wextra -Wpedantic
+-Werror -Wshadow` on GCC/Clang, `/W4 /WX` on MSVC), labeled `unit`, and enforced with a 15-second
+per-test timeout. The downstream install test is labeled `packaging` with a 120-second timeout.
+
+| Test Suite | File | Production Component(s) Backed | Key Invariants Verified |
+| :--- | :--- | :--- | :--- |
+| **AudioSession** | `tests/AudioSessionTest.cpp` | `AudioSession`, `ObserverUtils` | Synchronous getters, `bNotifyNow` snapshot ordering before subsequent deltas, duplicate observer deduplication, `removeObserver`, exception isolation across sibling observers, `1e-4f` float epsilon jitter suppression with exact `0.0f`/`1.0f` boundary preservation, `ControlCapability` transitions (`PendingAuthorization` &rarr; `Full`) |
+| **AudioDevice** | `tests/AudioDeviceTest.cpp` | `AudioDevice`, `ObserverUtils` | Synchronous getters, weak session snapshot map (`getSessions()`), `bNotifyNow` snapshot ordering, session add/remove lifecycle, volume/peak epsilon filtering |
+| **VolumeMixer** | `tests/VolumeMixerTest.cpp` | `VolumeMixer`, `ObserverUtils` | Initial device snapshots on `addObserver(..., true)`, device arrival/removal notifications, `removeObserver` cutoff |
+| **NotificationDispatcher** | `tests/NotificationDispatcherTest.cpp` | `NotificationDispatcher` | Strict FIFO execution order, exception recovery without stalling the worker thread, shared `acquire()` singleton identity while alive |
+| **PeriodicWorkThread** | `tests/PeriodicWorkThreadTest.cpp` | `PeriodicWorkThread` | `0ms` paused condition-variable idle state, dynamic period updates (resume and re-pause), clean `stop()` preventing subsequent invocations |
+| **AudioDsp** | `tests/AudioDspTest.cpp` | `AudioDsp` (backing `MacOSProcessTap` RT IOProc) | `stepGain()` linear ramping & exact target snapping, `measurePeak()` across planar and interleaved buffers, mono-to-stereo upmix, smooth ramp to mute, interleaved &harr; planar layout conversions |
+| **ProcessDeviceTracker** | `tests/ProcessDeviceTrackerTest.cpp` | `ProcessDeviceTracker` (backing `MacOSVolumeMixer`) | Ignoring idle never-attached processes, retaining last-known device on pause/detach, dropping exited processes (even if ID later reappears), migrating retained paused processes when default device changes while leaving non-default pinned processes intact, pruning unplugged non-default devices, explicit output device switching |
+| **SessionStateCache** | `tests/SessionStateCacheTest.cpp` | `SessionStateCache` (backing `MacOSAudioSession`) | Default `{1.0f, false}` fallback, PID precedence over `appKey` fallback, `appKey` restore for new PIDs, independent volume vs. mute updates preserving the other field, multi-threaded concurrent read/write safety |
+| **Log** | `tests/LogTest.cpp` | `Log`, `ObserverUtils`, `MacOSAudioSession` (`__APPLE__`) | Delivery to registered `LogHandler`, clearing via `nullptr`, swallowing exceptions from user handlers, `Error` logging on throwing observers, `Info` logging on null observer registration, and (on macOS) `MacOSAudioSession(kAudioObjectUnknown)` tap-unavailable fallback to `ControlCapability::Unsupported` |
+| **ConcurrencyStress** | `tests/ConcurrencyStressTest.cpp` | `VolumeMixer`, `AudioDevice`, `AudioSession`, `NotificationDispatcher`, `ObserverUtils` | Parallel writer/reader/ephemeral-observer-churn contention on `AudioSession` and parallel mixer/device/session topology churn (primary target for TSan and ASan+UBSan) |
+| **Consumer Smoke** | `tests/consumer_smoke/` + `tests/run_consumer_smoke.cmake` | Exported CMake package (`vmxConfig.cmake`, `vmxTargets.cmake`, `include/vmx/`) | `cmake --install` into an isolated staging prefix, `find_package(vmx CONFIG REQUIRED)` without access to `src/`, zero OS header leakage under strict `-Werror`/`/WX`, linking `vmx::core` + OS frameworks (`CoreAudio`, `Version.lib`), verifying `&vmx::createVolumeMixer` symbol resolution and `SmokeSession` execution |
 
 ---
 
@@ -92,7 +191,66 @@ ctest --test-dir build/dev -L packaging --output-on-failure
 
 ## 4. Continuous Integration & Delivery (GitHub Actions)
 
-Three GitHub Actions workflows automate verification, documentation hosting, and release packaging:
+Three GitHub Actions workflows automate cross-platform verification, sanitizer analysis, hosted
+documentation generation, and source release packaging:
+
+@dot "GitHub Actions CI/CD verification and publishing pipelines"
+digraph CiCdPipelines {
+    rankdir=TB;
+    bgcolor="white";
+    pad=0.25;
+    ranksep=0.5;
+    nodesep=0.35;
+    fontname="Helvetica,Arial,sans-serif";
+    node [shape=box, style="rounded,filled", fontname="Helvetica,Arial,sans-serif", fontsize=10, penwidth=1.3];
+    edge [fontname="Helvetica,Arial,sans-serif", fontsize=9, color="#4b5563"];
+
+    trigger_pr  [label="Push / Pull Request\non main", fillcolor="#f8fafc", color="#334155", fontcolor="#0f172a"];
+    trigger_rel [label="GitHub Release\nPublished", fillcolor="#f8fafc", color="#334155", fontcolor="#0f172a"];
+
+    subgraph cluster_ci {
+        label=".github/workflows/ci.yml";
+        style="rounded,filled";
+        fillcolor="#fffbeb";
+        color="#b45309";
+        fontcolor="#451a03";
+        fontsize=10;
+
+        ci_mat [label="build-and-test Matrix\nubuntu-latest | macos-latest | windows-latest\nRelease build (-Werror / /WX)\nExamples + Unit Tests + Consumer Smoke", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
+        ci_san [label="sanitizers Matrix (ubuntu-latest)\nPreset: asan (ASan + UBSan)\nPreset: tsan (ThreadSanitizer)\nRuns full unit + ConcurrencyStressTest", fillcolor="#fee2e2", color="#b91c1c", fontcolor="#7f1d1d"];
+    }
+
+    subgraph cluster_docs {
+        label=".github/workflows/docs.yml";
+        style="rounded,filled";
+        fillcolor="#f8fbff";
+        color="#0b5cad";
+        fontcolor="#0f2942";
+        fontsize=10;
+
+        docs_build [label="Doxygen + Graphviz (WARN_AS_ERROR = YES)\nDoxyfile.public -> build/docs/html/\nDoxyfile.internal -> build/docs/html/internal/\nVerify generated HTML layout", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
+        docs_pub   [label="Deploy GitHub Pages\n(main pushes & dispatch only)", fillcolor="#ecfdf5", color="#047857", fontcolor="#064e3b"];
+
+        docs_build -> docs_pub [label="main only"];
+    }
+
+    subgraph cluster_rel {
+        label=".github/workflows/release.yml";
+        style="rounded,filled";
+        fillcolor="#faf5ff";
+        color="#6d28d9";
+        fontcolor="#2e1065";
+        fontsize=10;
+
+        rel_pkg [label="Build vmx_src_package (vmx-src.zip)\ninclude/ + src/ + cmake/ + CMakeLists.txt + LICENSE\nUpload Release Asset via gh CLI", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+    }
+
+    trigger_pr -> ci_mat;
+    trigger_pr -> ci_san;
+    trigger_pr -> docs_build;
+    trigger_rel -> rel_pkg;
+}
+@enddot
 
 ### Build, Test & Sanitizers (`.github/workflows/ci.yml`)
 Triggered on pushes to `main`, pull requests targeting `main`, and manual `workflow_dispatch`:
@@ -115,7 +273,8 @@ Triggered on pushes to `main`, pull requests targeting `main`, and manual `workf
 - Generates **two clearly delineated documentation sites** with `WARN_AS_ERROR = YES`:
   - **Public API Documentation** (`docs/Doxyfile.public`) &rarr; site root (`/`)
   - **Internal Implementation Documentation** (`docs/Doxyfile.internal`) &rarr; `/internal/`
-- Pull requests run the full documentation build as a required quality check without publishing.
+- Pull requests run the full documentation build and layout verification as a required quality check
+  without publishing.
 - Pushes to `main` (and manual dispatches) deploy the combined static site automatically to
   **GitHub Pages** via `actions/upload-pages-artifact` and `actions/deploy-pages`.
 

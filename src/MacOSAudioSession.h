@@ -29,9 +29,16 @@ namespace vmx
  * @brief CoreAudio per-process audio session backed by `MacOSProcessTap` on macOS 14.2+.
  * @ingroup internal_macos
  *
- * Resolves process metadata (PID, bundle ID, `.app` display name and icon path), restores
- * persisted volume/mute settings from `MacOSSessionStateCache`, and reports live macOS TCC
- * permission transitions via `AudioSession::ControlCapability`.
+ * Key architectural adaptations:
+ * - **Process metadata fallback**: Uses `proc_pidpath()` to extract `.app` bundle display
+ *   names and icon paths, falling back to executable basename, `BundleID` suffix, or `"PID <n>"`.
+ * - **Zero-leak persistence**: Queries `SessionStateCache` (PID -> `BundleID` fallback) before
+ *   constructing `MacOSProcessTap` so authorized taps start directly at the cached volume/mute.
+ * - **Live TCC capability reporting**: Maps tap availability and authorization into
+ *   `AudioSession::ControlCapability` (`PendingAuthorization`, `Full`, or `Unsupported`) and
+ *   emits a one-shot diagnostic hint after 8 consecutive active-but-silent peak polls.
+ *
+ * @see @ref macos_architecture
  */
 class MacOSAudioSession : public AudioSession
 {

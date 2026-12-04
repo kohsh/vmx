@@ -24,9 +24,18 @@ class CAudioSessionEvents;
  * @brief WASAPI per-application audio session wrapper implementing `AudioSession` on Windows.
  * @ingroup internal_windows
  *
- * Queries `IAudioSessionControl2`, `ISimpleAudioVolume`, and `IAudioMeterInformation` from
- * `IAudioSessionControl`, resolves application display names (including Win32 version info
- * fallbacks and the system-sounds session), and tracks live updates via `CAudioSessionEvents`.
+ * Key architectural adaptations over WASAPI `IAudioSessionControl`:
+ * - **Display-name fallback chain**: Normalizes System Sounds (`IsSystemSoundsSession() == S_OK`)
+ *   to `"System Sounds"`, and when `GetDisplayName()` is empty queries `OpenProcess()` +
+ *   dynamically resized `QueryFullProcessImageNameW()` + PE `FileDescription` (`Version.lib`),
+ *   falling back to the executable path and finally the WASAPI session instance identifier.
+ * - **Native scalar & peak control**: Uses `ISimpleAudioVolume` and `IAudioMeterInformation`
+ *   directly (throttling transient `GetPeakValue()` errors per outage) and publishes
+ *   `ControlCapability::Full` immediately.
+ * - **Intentional WASAPI scope**: Deliberately ignores `OnChannelVolumeChanged` and
+ *   `OnGroupingParamChanged` to maintain cross-platform scalar per-session parity.
+ *
+ * @see @ref windows_architecture
  */
 class WindowsAudioSession : public AudioSession
 {

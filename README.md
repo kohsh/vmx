@@ -35,7 +35,10 @@ On macOS 14.2+, per-application volume, mute, and peak metering use CoreAudio pr
 Hosted Doxygen documentation is published automatically to GitHub Pages with separate views for library consumers and contributors:
 - **[Public API Documentation](https://kohsh.github.io/vmx/)** — stable `<vmx/*.h>` headers (`include/vmx/`)
 - **[Internal Implementation Documentation](https://kohsh.github.io/vmx/internal/)** — core infrastructure, DSP, macOS CoreAudio/ProcessTap, and Windows WASAPI/COM internals (`src/`)
-- **[Testing & CI Strategy](https://kohsh.github.io/vmx/testing_and_ci.html)** — unit test suites, sanitizers, packaging smoke tests, and GitHub Actions workflows (source: [`docs/testing-and-ci.md`](docs/testing-and-ci.md))
+  - **[Core Architecture](https://kohsh.github.io/vmx/internal/internal_architecture.html)** — system composition, OS-abstraction gap matrix, lock hierarchy, and FIFO observer engine (source: [`docs/architecture.md`](docs/architecture.md))
+  - **[macOS Backend Architecture](https://kohsh.github.io/vmx/internal/macos_architecture.html)** — CoreAudio HAL adaptation, `ProcessDeviceTracker`, `SessionStateCache`, TCC state machine, and real-time DSP (source: [`docs/macos-architecture.md`](docs/macos-architecture.md))
+  - **[Windows Backend Architecture](https://kohsh.github.io/vmx/internal/windows_architecture.html)** — WASAPI endpoint filtering, COM apartment/exception firewalls, and two-phase dormant session teardown (source: [`docs/windows-architecture.md`](docs/windows-architecture.md))
+- **[Testing Boundaries & CI Strategy](https://kohsh.github.io/vmx/testing_and_ci.html)** — test boundary diagrams, unit test suites, sanitizers, packaging smoke tests, and GitHub Actions workflows (source: [`docs/testing-and-ci.md`](docs/testing-and-ci.md))
 
 To generate both documentation views locally (requires `doxygen` and `graphviz`):
 ```sh

@@ -17,6 +17,13 @@ namespace vmx
 /**
  * @brief Allocation-free, `noexcept` DSP helpers executed on real-time audio threads.
  * @ingroup internal_core
+ *
+ * Extracted from `MacOSProcessTap` under the Humble Object pattern so real-time gain
+ * ramping, planar/interleaved layout bridging, and mono-to-stereo upmix are unit-tested
+ * deterministically across Linux, macOS, and Windows.
+ *
+ * @see @ref macos_architecture
+ * @see @ref testing_and_ci
  */
 namespace dsp
 {

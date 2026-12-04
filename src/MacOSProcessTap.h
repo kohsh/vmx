@@ -24,12 +24,23 @@ namespace vmx
  * @ingroup internal_macos
  *
  * Uses macOS 14.2+ `AudioHardwareCreateProcessTap` combined with a private CoreAudio aggregate
- * device and a lock-free real-time `AudioDeviceIOProc` backed by `vmx::dsp::applyRampedGain()`.
+ * device (`com.vmx.tap-aggregate.*`) and a lock-free, allocation-free, `noexcept` real-time
+ * `AudioDeviceIOProc` backed by `vmx::dsp::applyRampedGain()`.
  *
- * To avoid silencing target applications before macOS System Audio Recording (TCC) permission
- * is granted, taps start passively in `CATapUnmuted` mode until non-zero audio is observed by
- * any tap in the host process, then seamlessly promote to `CATapMutedWhenTapped` interception.
- * Also monitors target and aggregate device configuration changes for automatic recovery.
+ * Key architectural details:
+ * - **Safe TCC passive-to-active promotion**: Taps start in passive `CATapUnmuted` mode until
+ *   non-zero audio is observed by any tap in the host process (`isProcessAuthorized()`), then
+ *   wake the recovery GCD queue via a lock-free `DISPATCH_SOURCE_TYPE_DATA_OR` (`__unsafe_unretained`
+ *   under ARC) and promote in-place via `kAudioTapPropertyDescription` (falling back to tap
+ *   restart) to `CATapMutedWhenTapped`. Once authorized, taps remain in `CATapMutedWhenTapped`
+ *   even at 100% volume to avoid audio-path handoff clicks.
+ * - **Combo interface buffer alignment**: Computes `m_tapInputBufferOffset` from the target
+ *   device's hardware input buffer count so hardware inputs are skipped before reading tap PCM.
+ * - **Automatic configuration recovery & two-stage teardown drain**: Listeners on target and
+ *   aggregate devices rebuild the aggregate pipeline on sample-rate/stream changes; the
+ *   destructor drains `m_recovery->queue` both before and after `stopLocked()`.
+ *
+ * @see @ref macos_architecture
  */
 class MacOSProcessTap
 {

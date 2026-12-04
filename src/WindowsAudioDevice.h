@@ -30,10 +30,21 @@ class CAudioEndpointVolumeCallback;
  * @brief WASAPI render endpoint wrapper implementing `AudioDevice` on Windows.
  * @ingroup internal_windows
  *
- * Activates `IAudioSessionManager2`, `IAudioEndpointVolume`, and `IAudioMeterInformation`
- * on the underlying `IMMDevice`, discovers existing and newly created audio sessions, and
- * uses a dedicated `QueuedWorkThread` to unregister and destroy expired sessions safely off
- * COM callback threads.
+ * Key architectural adaptations over WASAPI session and endpoint APIs:
+ * - **Split COM event sinks**: Pairs each session with both `WindowsAudioSession`'s
+ *   `CAudioSessionEvents` (for property updates) and a dedicated `CAudioSessionLifetimeObserver`
+ *   owned by the device (watching `AudioSessionStateExpired`).
+ * - **Two-phase dormant deferred teardown**: Calling `UnregisterAudioSessionNotification()`
+ *   synchronously inside `IAudioSessionEvents::OnStateChanged()` deadlocks WASAPI, and
+ *   immediate cross-thread destruction races with callback unwind. `killSession()` runs on
+ *   `QueuedWorkThread<std::string>` (`std::jthread`) to (1) sweep previously dormant observers,
+ *   (2) destroy the expiring `WindowsAudioSession`, and (3) mark the current lifetime observer
+ *   dormant for the next sweep or device teardown.
+ * - **Destruction order invariant**: `m_queuedWorkThread` is declared last so `~WindowsAudioDevice()`
+ *   stops and joins the worker before releasing `m_audioSessionsMirror`,
+ *   `m_audioSessionLifetimeObservers`, or COM interfaces.
+ *
+ * @see @ref windows_architecture
  */
 class WindowsAudioDevice : public AudioDevice
 {

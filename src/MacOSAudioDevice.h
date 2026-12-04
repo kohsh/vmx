@@ -32,9 +32,18 @@ namespace vmx
  * @brief CoreAudio output endpoint wrapper implementing `AudioDevice` on macOS.
  * @ingroup internal_macos
  *
- * Subscribes to CoreAudio device property notifications (name, icon, alive/jack state,
- * virtual main volume, and mute) on a serial GCD queue, reconciles attached per-process
- * `MacOSAudioSession` instances, and aggregates session peak samples into the device peak meter.
+ * Key architectural adaptations over CoreAudio device properties:
+ * - **3-tier volume & mute fallbacks**: Resolves master volume via `VirtualMainVolume` ->
+ *   main-element `VolumeScalar` -> per-channel (`1..N`) average/writes, and master mute via
+ *   main `Mute` -> per-channel all-muted fallback, with post-write read-back verification.
+ * - **Synthesized device peak meter**: CoreAudio output devices lack a native post-mix peak
+ *   meter, so `peakSample()` aggregates `max(session->peakSample()) * m_cachedVolume`
+ *   (or `0.0f` when `m_cachedMuted` is set).
+ * - **Out-of-lock session reconciliation**: `syncSessions()` constructs and tears down
+ *   `MacOSAudioSession` instances (and their `MacOSProcessTap` pipelines) outside `m_mutex`
+ *   to avoid lock inversions with CoreAudio HAL and GCD teardown barriers.
+ *
+ * @see @ref macos_architecture
  */
 class MacOSAudioDevice : public AudioDevice
 {

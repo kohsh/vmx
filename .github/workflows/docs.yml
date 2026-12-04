@@ -44,6 +44,8 @@ jobs:
           test -f build/docs/html/group__public__api.html
           test -f build/docs/html/internal/index.html
           test -f build/docs/html/internal/internal_architecture.html
+          test -f build/docs/html/internal/macos_architecture.html
+          test -f build/docs/html/internal/windows_architecture.html
           test -f build/docs/html/internal/testing_and_ci.html
           test -f build/docs/html/internal/group__internal__impl.html
           touch build/docs/html/.nojekyll

@@ -33,10 +33,21 @@ namespace vmx
  * @brief CoreAudio HAL backend implementing `VolumeMixer` on macOS.
  * @ingroup internal_macos
  *
- * Detaches `kAudioHardwarePropertyRunLoop` so CoreAudio delivers notifications on a dedicated
- * serial Grand Central Dispatch queue without requiring callers to run a `CFRunLoop`.
- * Tracks output device topology, default output changes, and per-process audio attachments
- * via `ProcessDeviceTracker`, while excluding internal `MacOSProcessTap` aggregate devices.
+ * Key architectural adaptations over CoreAudio HAL:
+ * - **Headless event delivery**: Sets `kAudioHardwarePropertyRunLoop` to `nullptr` on
+ *   `kAudioObjectSystemObject` so notifications arrive on a dedicated serial GCD queue
+ *   (`com.vmx.macos.mixer`) without requiring callers to pump a `CFRunLoop`.
+ * - **Feedback-loop & ghost-device prevention**: Filters out private `MacOSProcessTap`
+ *   aggregate devices (`MacOSProcessTap::kAggregateUidPrefix`), restricts enumeration to
+ *   output devices (`getOutputChannelCount() > 0`), and excludes the host PID (`getpid()`)
+ *   from `kAudioHardwarePropertyProcessObjectList`.
+ * - **Pause retention & persistence**: Delegates process-to-device binding resolution to
+ *   `ProcessDeviceTracker` and shares a `SessionStateCache` across all devices and sessions.
+ * - **Out-of-lock lifecycle**: Creates and destroys `MacOSAudioDevice` instances outside
+ *   `m_mutex`, and drains the serial GCD queue synchronously during teardown after setting
+ *   the atomic `m_bDestroyed` guard.
+ *
+ * @see @ref macos_architecture
  */
 class MacOSVolumeMixer : public VolumeMixer
 {

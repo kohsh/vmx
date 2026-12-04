@@ -10,23 +10,32 @@
 </div>
 @endhtmlonly
 
-This documentation covers the complete internal design of `vmx`: the cross-platform runtime
-infrastructure, real-time audio DSP primitives, macOS CoreAudio / Process Tap backend, and Windows
-WASAPI / COM backend, alongside the public interfaces they implement.
+This documentation details the complete internal engineering of `vmx`: how the cross-platform core
+infrastructure guarantees deterministic FIFO notifications and lock-free audio DSP, how both the
+**macOS (CoreAudio / Process Taps)** and **Windows (WASAPI / COM)** backends mold divergent OS APIs
+onto the uniform `vmx` interface, and how the test suite delineates and verifies those components.
 
 @htmlonly
 <div class="vmx-nav-cards">
   <a class="vmx-nav-card" href="internal_architecture.html">
-    <span class="vmx-nav-card-title">Internal Architecture</span>
-    <span class="vmx-nav-card-desc">Threading model, lock discipline, macOS process-tap lifecycle, and Windows COM callback safety.</span>
+    <span class="vmx-nav-card-title">Core Architecture</span>
+    <span class="vmx-nav-card-desc">System composition, platform gap matrix, lock hierarchy, FIFO dispatch, and observer engine.</span>
+  </a>
+  <a class="vmx-nav-card" href="macos_architecture.html">
+    <span class="vmx-nav-card-title">macOS Backend (CoreAudio)</span>
+    <span class="vmx-nav-card-desc">HAL RunLoop detach, ProcessDeviceTracker, SessionStateCache, Process Tap TCC state machine, and RT DSP.</span>
+  </a>
+  <a class="vmx-nav-card" href="windows_architecture.html">
+    <span class="vmx-nav-card-title">Windows Backend (WASAPI)</span>
+    <span class="vmx-nav-card-desc">Active-render filtering, COM apartment/exception firewalls, and two-phase dormant session teardown.</span>
+  </a>
+  <a class="vmx-nav-card" href="testing_and_ci.html">
+    <span class="vmx-nav-card-title">Testing Boundaries &amp; CI</span>
+    <span class="vmx-nav-card-desc">Humble Object test boundary map, Fake/Mock harness seam, ASan/TSan suites, and GitHub Actions.</span>
   </a>
   <a class="vmx-nav-card" href="group__internal__impl.html">
     <span class="vmx-nav-card-title">Internal Modules</span>
     <span class="vmx-nav-card-desc">Browse Core Infrastructure, macOS Backend, and Windows Backend classes and helpers.</span>
-  </a>
-  <a class="vmx-nav-card" href="testing_and_ci.html">
-    <span class="vmx-nav-card-title">Testing &amp; CI Strategy</span>
-    <span class="vmx-nav-card-desc">Unit test architecture, sanitizer verification, consumer smoke tests, and GitHub Actions.</span>
   </a>
   <a class="vmx-nav-card" href="../index.html">
     <span class="vmx-nav-card-title">&larr; Public API View</span>
@@ -37,19 +46,57 @@ WASAPI / COM backend, alongside the public interfaces they implement.
 
 ---
 
-## Module Map
+## Architecture at a Glance
 
-| Module | Scope | Directory | Key Components |
-| :--- | :--- | :--- | :--- |
-| @ref public_api | **Public** (installed) | `include/vmx/` | `VolumeMixer`, `AudioDevice`, `AudioSession`, `Log` |
-| @ref internal_core | **Internal** | `src/` | `NotificationDispatcher`, `detail` (`ObserverUtils`), `PeriodicWorkThread`, `dsp` (`AudioDsp`), `ProcessDeviceTracker`, `SessionStateCache` |
-| @ref internal_macos | **Internal** | `src/MacOS*` | `MacOSVolumeMixer`, `MacOSAudioDevice`, `MacOSAudioSession`, `MacOSProcessTap`, `macos` (`MacOSCoreAudioUtils`) |
-| @ref internal_windows | **Internal** | `src/Windows*` | `WindowsVolumeMixer`, `WindowsAudioDevice`, `WindowsAudioSession`, COM callback adapters, `WindowsUtils` (`SmartComPtr`, `QueuedWorkThread`, `CoInitializer`) |
+@dot "High-level map connecting the public interface, cross-platform core, OS backends, and test boundaries"
+digraph InternalOverview {
+    rankdir=LR;
+    bgcolor="white";
+    pad=0.25;
+    ranksep=0.55;
+    nodesep=0.45;
+    fontname="Helvetica,Arial,sans-serif";
+    node [shape=box, style="rounded,filled", fontname="Helvetica,Arial,sans-serif", fontsize=10, penwidth=1.3];
+    edge [fontname="Helvetica,Arial,sans-serif", fontsize=9, color="#4b5563"];
+
+    pub [label="Public Interface\ninclude/vmx/\nVolumeMixer / AudioDevice\nAudioSession / Log", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
+
+    core [label="Shared Core (src/)\nNotificationDispatcher\nObserverUtils / PeriodicWorkThread\nAudioDsp / ProcessDeviceTracker\nSessionStateCache", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+
+    mac [label="macOS Backend\nsrc/MacOS*\nCoreAudio HAL + GCD\nProcess Tap + Aggregate\nReal-Time IOProc + TCC", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
+
+    win [label="Windows Backend\nsrc/Windows*\nWASAPI / MMDevice / COM\n5 COM Event Adapters\nQueuedWorkThread Teardown", fillcolor="#ecfdf5", color="#047857", fontcolor="#064e3b"];
+
+    tests [label="Automated Test Boundary\ntests/ (GoogleTest + GMock)\nASan/UBSan + TSan\nConsumer Smoke Package", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
+
+    pub -> core [label="state & FIFO\ndispatch"];
+    mac -> pub [style=dashed, arrowhead=onormal];
+    win -> pub [style=dashed, arrowhead=onormal];
+    mac -> core [style=dotted, label="uses DSP, tracker,\ncache, poller"];
+    win -> core [style=dotted, label="uses poller"];
+    tests -> pub [label="Fake* / Mock*\n+ Smoke"];
+    tests -> core [label="direct unit &\nstress tests"];
+    tests -> mac [style=dotted, label="tap-unavailable\nseam (__APPLE__)"];
+}
+@enddot
 
 ---
 
-## Related Pages
+## Module Map
 
-- @ref internal_architecture — Deep dive into threading, DSP, macOS process taps, and Windows COM
-- @ref testing_and_ci — Test suites, sanitizers, packaging verification, and CI/CD pipelines
+| Module | Scope | Directory | Key Components | Architecture Guide |
+| :--- | :--- | :--- | :--- | :--- |
+| @ref public_api | **Public** (installed) | `include/vmx/` | `VolumeMixer`, `AudioDevice`, `AudioSession`, `Log` | @ref internal_architecture |
+| @ref internal_core | **Internal** | `src/` | `NotificationDispatcher`, `detail` (`ObserverUtils`), `PeriodicWorkThread`, `dsp` (`AudioDsp`), `ProcessDeviceTracker`, `SessionStateCache` | @ref internal_architecture |
+| @ref internal_macos | **Internal** | `src/MacOS*` | `MacOSVolumeMixer`, `MacOSAudioDevice`, `MacOSAudioSession`, `MacOSProcessTap`, `macos` (`MacOSCoreAudioUtils`) | @ref macos_architecture |
+| @ref internal_windows | **Internal** | `src/Windows*` | `WindowsVolumeMixer`, `WindowsAudioDevice`, `WindowsAudioSession`, COM callback adapters, `WindowsUtils` (`SmartComPtr`, `QueuedWorkThread`, `CoInitializer`) | @ref windows_architecture |
+
+---
+
+## Deep-Dive Guides
+
+- @ref internal_architecture — System composition, OS-abstraction gap matrix, shadow mirrors, lock discipline, and FIFO observer dispatch
+- @ref macos_architecture — CoreAudio HAL adaptation, volume/mute fallbacks, `ProcessDeviceTracker`, `SessionStateCache`, TCC state machine, and real-time DSP
+- @ref windows_architecture — WASAPI endpoint filtering, COM apartment & exception firewalls, two-phase dormant session teardown, and PE display-name fallback
+- @ref testing_and_ci — Humble Object test boundaries, test-double harness diagram, sanitizer verification, and CI/CD pipelines
 - [Public Library API Documentation](../index.html) — Consumer-facing API reference

@@ -28,9 +28,17 @@ class CMMNotificationClient;
  * @brief WASAPI / Core Audio backend implementing `VolumeMixer` on Windows.
  * @ingroup internal_windows
  *
- * Enumerates active audio render endpoints via `IMMDeviceEnumerator`, registers a
- * `CMMNotificationClient` for hot-plug/default/property events, and drives endpoint and
- * session peak polling via `PeriodicWorkThread`.
+ * Key architectural adaptations over MMDevice / WASAPI:
+ * - **Active-render-only filtering**: Enumerates `eRender` endpoints in `DEVICE_STATE_ACTIVE`
+ *   and funnels hot-plug `OnDeviceAdded` / `OnDeviceStateChanged(ACTIVE)` events through
+ *   `tryAddRenderDevice()`, rejecting capture and inactive endpoints and removing devices
+ *   that leave `DEVICE_STATE_ACTIVE` (after publishing the state change).
+ * - **Single default role mapping**: Maps `AudioDevice::isDefault()` strictly to `eRender` +
+ *   `eConsole`, tolerating `E_NOTFOUND` cleanly on headless systems with no active outputs.
+ * - **Out-of-lock construction & destruction**: Builds new `WindowsAudioDevice` instances and
+ *   destroys removed/duplicate devices outside `m_mutex` to prevent COM lock inversions.
+ *
+ * @see @ref windows_architecture
  */
 class WindowsVolumeMixer : public VolumeMixer
 {
