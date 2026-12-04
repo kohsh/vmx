@@ -48,7 +48,7 @@ IMAGE_PATH             = examples/ftxui-observer
 GENERATE_HTML          = YES
 HTML_HEADER            = docs/theme/header.html
 HTML_EXTRA_STYLESHEET  = docs/theme/doxygen-awesome.css \
-                         docs/doxygen-custom.css
+                         docs/vmx-theme.css
 HTML_EXTRA_FILES       = docs/theme/doxygen-awesome-darkmode-toggle.js
 HTML_COLORSTYLE        = LIGHT
 GENERATE_TREEVIEW      = YES

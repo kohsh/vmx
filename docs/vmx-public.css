@@ -1,0 +1,30 @@
+/* High-contrast accessible blue palette for the Public API documentation view */
+
+html {
+    --primary-color: #0b5cad;
+    --primary-dark-color: #08427c;
+    --primary-light-color: #4a90d9;
+    --note-color: #eef6ff;
+    --note-color-dark: #0b5cad;
+    --note-color-darker: #0f2942;
+}
+
+@media (prefers-color-scheme: dark) {
+    html:not(.light-mode) {
+        --primary-color: #6cb4ff;
+        --primary-dark-color: #93c8ff;
+        --primary-light-color: #3b7cc4;
+        --note-color: #162d42;
+        --note-color-dark: #6cb4ff;
+        --note-color-darker: #e2f0ff;
+    }
+}
+
+html.dark-mode {
+    --primary-color: #6cb4ff;
+    --primary-dark-color: #93c8ff;
+    --primary-light-color: #3b7cc4;
+    --note-color: #162d42;
+    --note-color-dark: #6cb4ff;
+    --note-color-darker: #e2f0ff;
+}

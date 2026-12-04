@@ -30,8 +30,8 @@ INCLUDED_BY_GRAPH      = YES
 
 # Distinct warm amber/terracotta accent for Internal Implementation Docs (light + dark mode)
 HTML_EXTRA_STYLESHEET  = docs/theme/doxygen-awesome.css \
-                         docs/doxygen-custom.css \
-                         docs/doxygen-internal.css
+                         docs/vmx-theme.css \
+                         docs/vmx-internal.css
 HTML_COLORSTYLE_HUE    = 20
-HTML_COLORSTYLE_SAT    = 180
+HTML_COLORSTYLE_SAT    = 140
 HTML_COLORSTYLE_GAMMA  = 113

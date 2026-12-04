@@ -1,13 +1,63 @@
-/* Theme-aware custom components for vmx documentation (light + dark mode) */
+/* Shared theme-aware components and Doxygen 1.15 compatibility fixes (light + dark mode) */
 
+html {
+    --page-foreground-color: #1f2937;
+    --page-secondary-foreground-color: #4b5563;
+    --code-background: #f3f5f8;
+    --code-foreground: #1f2937;
+}
+
+@media (prefers-color-scheme: dark) {
+    html:not(.light-mode) {
+        --page-foreground-color: #e2e8f0;
+        --page-secondary-foreground-color: #94a3b8;
+        --code-background: #272b33;
+        --code-foreground: #e2e8f0;
+    }
+}
+
+html.dark-mode {
+    --page-foreground-color: #e2e8f0;
+    --page-secondary-foreground-color: #94a3b8;
+    --code-background: #272b33;
+    --code-foreground: #e2e8f0;
+}
+
+/* Fix Doxygen 1.15 hardcoded light-mode colors on @name member group headers */
+div.groupHeader {
+    box-shadow: none !important;
+    border-bottom: 1px solid var(--separator-color);
+    color: var(--page-foreground-color) !important;
+    font-weight: 600;
+    margin-top: var(--spacing-large);
+    margin-bottom: var(--spacing-small);
+    padding: 6px 0 4px 0;
+}
+
+div.groupText {
+    margin-left: 0;
+    color: var(--page-secondary-foreground-color);
+    font-style: normal;
+}
+
+td.ititle,
+tr.heading + tr td.ititle,
+tr.groupHeader + tr td.ititle {
+    border: none !important;
+    padding-left: 0;
+    padding-bottom: var(--spacing-small);
+}
+
+/* Scope banner distinguishing Public API vs Internal Implementation */
 .vmx-scope-banner {
     padding: 0.95rem 1.2rem;
     margin: 0.75rem 0 1.4rem 0;
     border-radius: var(--border-radius-medium);
+    border: 1px solid var(--separator-color);
     border-left: 4px solid var(--note-color-dark);
     background-color: var(--note-color);
     color: var(--note-color-darker);
-    line-height: 1.55;
+    line-height: 1.6;
 }
 
 .vmx-scope-banner strong {
@@ -16,13 +66,17 @@
 
 .vmx-scope-banner code {
     background-color: var(--section-code-background, rgba(0, 0, 0, 0.08));
+    border: 1px solid var(--section-code-border, transparent);
     border-radius: 4px;
     padding: 0.1rem 0.35rem;
+    color: inherit;
 }
 
 .vmx-scope-banner a {
     font-weight: 600;
     color: var(--primary-color);
+    text-decoration: underline;
+    text-underline-offset: 2px;
 }
 
 .vmx-scope-banner-internal {
@@ -35,6 +89,7 @@
     color: var(--warning-color-darker);
 }
 
+/* Navigation card grid */
 .vmx-nav-cards {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
@@ -70,6 +125,6 @@
     display: block;
     margin: 0;
     font-size: 0.92rem;
-    line-height: 1.45;
+    line-height: 1.48;
     color: var(--page-foreground-color);
 }

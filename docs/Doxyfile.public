@@ -24,7 +24,10 @@ COLLABORATION_GRAPH    = NO
 INCLUDE_GRAPH          = NO
 INCLUDED_BY_GRAPH      = NO
 
-# Cool blue accent matching doxygen-awesome-css defaults for Public API
+# High-contrast blue accent for Public API (light + dark mode)
+HTML_EXTRA_STYLESHEET  = docs/theme/doxygen-awesome.css \
+                         docs/vmx-theme.css \
+                         docs/vmx-public.css
 HTML_COLORSTYLE_HUE    = 209
-HTML_COLORSTYLE_SAT    = 255
+HTML_COLORSTYLE_SAT    = 140
 HTML_COLORSTYLE_GAMMA  = 113

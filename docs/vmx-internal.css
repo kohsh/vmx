@@ -1,0 +1,21 @@
+/* High-contrast warm amber palette for the Internal Implementation documentation view */
+
+html {
+    --primary-color: #b84a14;
+    --primary-dark-color: #8f370d;
+    --primary-light-color: #e07a3d;
+}
+
+@media (prefers-color-scheme: dark) {
+    html:not(.light-mode) {
+        --primary-color: #f39c4b;
+        --primary-dark-color: #f7b778;
+        --primary-light-color: #9c4221;
+    }
+}
+
+html.dark-mode {
+    --primary-color: #f39c4b;
+    --primary-dark-color: #f7b778;
+    --primary-light-color: #9c4221;
+}
