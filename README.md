@@ -4,6 +4,9 @@
 
 ## vmx
 
+[![CI](https://github.com/kohsh/vmx/actions/workflows/ci.yml/badge.svg)](https://github.com/kohsh/vmx/actions/workflows/ci.yml)
+[![Docs](https://github.com/kohsh/vmx/actions/workflows/docs.yml/badge.svg)](https://kohsh.github.io/vmx/)
+
 <i>Volume Mixer</i>
 
 C++20 Volume Mixer Library for Windows and macOS.
