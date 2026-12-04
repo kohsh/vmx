@@ -29,6 +29,19 @@ On macOS 14.2+, per-application volume, mute, and peak metering use CoreAudio pr
 
 ## Documentation
 
+Hosted Doxygen documentation is published automatically to GitHub Pages with separate views for library consumers and contributors:
+- **[Public API Documentation](https://kohsh.github.io/vmx/)** — stable `<vmx/*.h>` headers (`include/vmx/`)
+- **[Internal Implementation Documentation](https://kohsh.github.io/vmx/internal/)** — core infrastructure, DSP, macOS CoreAudio/ProcessTap, and Windows WASAPI/COM internals (`src/`)
+- **[Testing & CI Strategy](https://kohsh.github.io/vmx/testing_and_ci.html)** — unit test suites, sanitizers, packaging smoke tests, and GitHub Actions workflows (source: [`docs/testing-and-ci.md`](docs/testing-and-ci.md))
+
+To generate both documentation views locally (requires `doxygen` and `graphviz`):
+```sh
+mkdir -p build/docs/html/internal
+doxygen docs/Doxyfile.public
+doxygen docs/Doxyfile.internal
+```
+Or via CMake with `-DVMX_BUILD_DOCS=ON` and `cmake --build build --target vmx_docs`.
+
 Include `<vmx/VolumeMixer.h>` (which also pulls in `<vmx/AudioDevice.h>`, `<vmx/AudioSession.h>`, and `<vmx/Log.h>`), create a mixer instance with `vmx::createVolumeMixer()`, and attach observers or query state synchronously:
 
 ```cpp

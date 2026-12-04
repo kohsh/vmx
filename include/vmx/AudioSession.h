@@ -1,3 +1,9 @@
+/**
+ * @file AudioSession.h
+ * @brief Public AudioSession interface representing a per-application audio stream.
+ * @ingroup public_api
+ */
+
 #pragma once
 
 /* ==== Standard Library Includes ========================================== */
@@ -16,6 +22,7 @@ class NotificationDispatcher;
 
 /**
  * @brief Represents an individual application audio session attached to an AudioDevice.
+ * @ingroup public_api
  *
  * All public getters, mutators, and observer registration methods are thread-safe.
  * Observer callbacks are delivered asynchronously in strict FIFO order on a shared
@@ -57,16 +64,35 @@ public: /* Classes */
     {
     public: /* Virtual Methods */
         virtual ~Observer() = default;
+
+        /** @brief Invoked when the session's display name changes. */
         virtual void onNameChange(std::string name) = 0;
+
+        /** @brief Invoked when the session's icon or application bundle path changes. */
         virtual void onIconPathChange(std::string iconPath) = 0;
+
+        /** @brief Invoked when the session's playback activity state changes. */
         virtual void onStateChange(State state) = 0;
+
+        /** @brief Invoked when the session's normalized volume in [0.0, 1.0] changes. */
         virtual void onVolumeChange(float volume) = 0;
+
+        /** @brief Invoked when the session's mute state changes. */
         virtual void onMuteChange(bool bMuted) = 0;
+
+        /** @brief Invoked when a new normalized peak amplitude sample in [0.0, 1.0] is recorded. */
         virtual void onPeakSample(float peak) = 0;
+
+        /**
+         * @brief Invoked when per-session control capability changes (e.g. TCC authorization observed).
+         *
+         * Has a default no-op implementation so existing observers do not need to override it.
+         */
         virtual void onControlCapabilityChange(ControlCapability capability) { (void)capability; }
     };
 
 public: /* Methods */
+    /** @brief Constructs an AudioSession and acquires the shared NotificationDispatcher. */
     AudioSession();
 
     /**
@@ -117,6 +143,7 @@ public: /* Methods */
     bool canControlVolume() const;
 
 public: /* Virtual Methods */
+    /** @brief Virtual destructor. */
     virtual ~AudioSession();
 
     /**
@@ -138,15 +165,33 @@ public: /* Virtual Methods */
     virtual bool changeMute(bool bMuted) = 0;
 
 protected: /* Methods */
+    /**
+     * @name Protected Backend & Subclass Hooks
+     * @brief State-update helpers intended for platform backends and test doubles.
+     *
+     * Each `update*()` helper updates cached state under lock and, when the value
+     * changed, dispatches the corresponding observer notification asynchronously.
+     * @{
+     */
+    /** @brief Updates the cached display name and notifies observers if changed. */
     void updateName(std::string name);
+    /** @brief Updates the cached icon path and notifies observers if changed. */
     void updateIconPath(std::string iconPath);
+    /** @brief Updates the cached playback state and notifies observers if changed. */
     void updateState(State state);
+    /** @brief Updates the cached volume (with epsilon suppression) and notifies observers if changed. */
     void updateVolume(float volume);
+    /** @brief Updates the cached mute state and notifies observers if changed. */
     void updateMute(bool bMuted);
+    /** @brief Updates the cached peak sample (with epsilon suppression) and notifies observers if changed. */
     void updatePeakSample(float peak);
+    /** @brief Updates the cached OS process identifier (PID). */
     void updateProcessId(uint32_t processId);
+    /** @brief Updates whether this session represents OS system sounds. */
     void updateSystemSounds(bool bSystemSounds);
+    /** @brief Updates the cached control capability and notifies observers if changed. */
     void updateControlCapability(ControlCapability capability);
+    /** @} */
 
 private: /* Members */
     std::shared_ptr<NotificationDispatcher> m_dispatcher;

@@ -1,0 +1,26 @@
+/**
+ * @defgroup internal_impl Internal Implementation
+ * @brief Private implementation headers under `src/` (not installed for library consumers).
+ *
+ * Types and utilities in this group are internal to `vmx` and may change without notice
+ * between releases.
+ */
+
+/**
+ * @defgroup internal_core Core Infrastructure
+ * @ingroup internal_impl
+ * @brief Platform-independent internal building blocks: async FIFO dispatch, observer
+ *        deduplication, periodic polling, real-time DSP, session caching, and process tracking.
+ */
+
+/**
+ * @defgroup internal_macos macOS Backend (CoreAudio)
+ * @ingroup internal_impl
+ * @brief macOS CoreAudio HAL and macOS 14.2+ CoreAudio Process Tap implementation.
+ */
+
+/**
+ * @defgroup internal_windows Windows Backend (WASAPI)
+ * @ingroup internal_impl
+ * @brief Windows WASAPI / MMDevice API and COM callback adapter implementation.
+ */

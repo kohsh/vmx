@@ -1,0 +1,133 @@
+# vmx — Public C++20 API Documentation
+
+<div class="vmx-scope-banner">
+  <strong>Scope: Public Library Interface (<code>include/vmx/</code>)</strong><br/>
+  You are viewing the stable consumer API for <code>vmx</code>. Internal backend classes and
+  implementation details are intentionally excluded from this view.
+  <br/>
+  Looking for contributor docs? Switch to
+  <a href="internal/index.html">Internal Implementation Documentation &rarr;</a>
+</div>
+
+**vmx** (*Volume Mixer*) is a cross-platform C++20 library for discovering audio output devices,
+monitoring and controlling master and per-application audio sessions, and sampling peak levels on
+**Windows (WASAPI)** and **macOS (CoreAudio / Process Taps)** without leaking OS headers to consumers.
+
+<div class="vmx-nav-cards">
+  <div class="vmx-nav-card">
+    <h3><a href="group__public__api.html">Public API Reference</a></h3>
+    <p>Stable headers, classes, observer interfaces, and logging hooks under <code>&lt;vmx/*.h&gt;</code>.</p>
+  </div>
+  <div class="vmx-nav-card">
+    <h3><a href="testing_and_ci.html">Testing &amp; CI Strategy</a></h3>
+    <p>Unit test suites, ASan/UBSan/TSan presets, packaging smoke test, and GitHub Actions workflows.</p>
+  </div>
+  <div class="vmx-nav-card">
+    <h3><a href="internal/index.html">Internal Implementation Docs</a></h3>
+    <p>Separate documentation view covering <code>src/</code> core infrastructure, DSP, macOS, and Windows backends.</p>
+  </div>
+</div>
+
+---
+
+## Public Interface Overview
+
+Include `<vmx/VolumeMixer.h>` to pull in the complete public API:
+
+| Header | Primary Types & Functions | Responsibility |
+| :--- | :--- | :--- |
+| `<vmx/VolumeMixer.h>` | `vmx::VolumeMixer`, `vmx::VolumeMixer::Observer`, `vmx::createVolumeMixer()` | Entry point, device discovery, peak polling cadence |
+| `<vmx/AudioDevice.h>` | `vmx::AudioDevice`, `vmx::AudioDevice::State`, `vmx::AudioDevice::Observer` | Output endpoint state, master volume/mute, attached sessions |
+| `<vmx/AudioSession.h>` | `vmx::AudioSession`, `vmx::AudioSession::State`, `vmx::AudioSession::ControlCapability`, `vmx::AudioSession::Observer` | Per-application stream metadata, volume/mute, peak metering, permission capability |
+| `<vmx/Log.h>` | `vmx::LogLevel`, `vmx::LogHandler`, `vmx::setLogHandler()`, `vmx::logMessage()` | Thread-safe process-wide diagnostic logging hook |
+
+---
+
+## Quick Start
+
+```cpp
+#include <vmx/VolumeMixer.h>
+#include <chrono>
+#include <iostream>
+
+int main()
+{
+    // Optional: install a diagnostic log handler (pass nullptr to disable)
+    vmx::setLogHandler([](vmx::LogLevel level, const std::string &component, const std::string &message)
+    {
+        (void)level;
+        std::cerr << "[" << component << "] " << message << "\n";
+    });
+
+    auto mixer = vmx::createVolumeMixer();
+    mixer->setPeakSamplingPeriod(std::chrono::milliseconds(100));
+
+    // Pull current devices and sessions synchronously
+    for (const auto &[deviceId, weakDevice] : mixer->getDevices())
+    {
+        if (auto device = weakDevice.lock())
+        {
+            float vol = device->getVolume();
+            if (!device->changeVolume(vol))
+            {
+                // Returns false on OS error or unsupported control; details logged via setLogHandler()
+            }
+        }
+    }
+}
+```
+
+For reactive updates, implement `vmx::VolumeMixer::Observer`, `vmx::AudioDevice::Observer`, and
+`vmx::AudioSession::Observer`, and register them with `addObserver(observer, /*bNotifyNow=*/true)`.
+
+---
+
+## Thread Safety, Ownership, and Error Handling
+
+- **Thread safety**: All public getters, mutators, and observer registration methods are thread-safe.
+- **FIFO asynchronous callbacks**: Observer callbacks are delivered asynchronously in strict FIFO
+  order on a shared internal notification thread (`NotificationDispatcher`).
+- **Weak ownership**: Observers, devices returned by `VolumeMixer::getDevices()`, and sessions
+  returned by `AudioDevice::getSessions()` are exposed as `std::weak_ptr`. Always `lock()` before
+  use and handle expiration gracefully.
+- **Error reporting**: `vmx::createVolumeMixer()` throws `std::runtime_error` on unsupported
+  platforms or unrecoverable initialization errors. Runtime control methods (`changeVolume()`,
+  `changeMute()`) return `bool` (`false` on failure or unsupported control) and emit diagnostics
+  through `vmx::setLogHandler()`.
+- **macOS TCC permissions**: On macOS 14.2+, per-session control uses CoreAudio process taps and
+  requires **System Audio Recording** permission (`NSAudioCaptureUsageDescription` in `Info.plist`).
+  Live authorization state is exposed via `vmx::AudioSession::getControlCapability()`,
+  `vmx::AudioSession::canControlVolume()`, and `vmx::AudioSession::Observer::onControlCapabilityChange()`.
+
+---
+
+## CMake Integration
+
+### FetchContent
+
+```cmake
+include(FetchContent)
+
+FetchContent_Declare(
+  vmx
+  GIT_REPOSITORY https://github.com/kohsh/vmx.git
+  GIT_TAG        v0.2.0
+)
+FetchContent_MakeAvailable(vmx)
+
+target_link_libraries(your_target PRIVATE vmx::core)
+```
+
+### Installed Package (`find_package`)
+
+```cmake
+find_package(vmx CONFIG REQUIRED)
+target_link_libraries(your_target PRIVATE vmx::core)
+```
+
+---
+
+## Related Pages
+
+- @ref testing_and_ci — Unit test suites, sanitizer presets, packaging smoke tests, and CI workflows
+- [Internal Implementation Documentation](internal/index.html) — Architecture, DSP, macOS CoreAudio, and Windows WASAPI internals

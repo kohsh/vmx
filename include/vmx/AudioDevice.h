@@ -1,3 +1,9 @@
+/**
+ * @file AudioDevice.h
+ * @brief Public AudioDevice interface representing an OS audio output endpoint.
+ * @ingroup public_api
+ */
+
 #pragma once
 
 /* ==== VMX Includes ======================================================= */
@@ -19,6 +25,7 @@ class NotificationDispatcher;
 
 /**
  * @brief Represents an OS audio output endpoint and its attached AudioSessions.
+ * @ingroup public_api
  *
  * All public getters, mutators, and observer registration methods are thread-safe.
  * Observer callbacks are delivered asynchronously in strict FIFO order on a shared
@@ -50,18 +57,44 @@ public: /* Classes */
     {
     public: /* Virtual Methods */
         virtual ~Observer() = default;
+
+        /** @brief Invoked when the device's human-readable name changes. */
         virtual void onNameChange(std::string name) = 0;
+
+        /** @brief Invoked when the device's platform-specific icon path changes. */
         virtual void onIconPathChange(std::string iconPath) = 0;
+
+        /** @brief Invoked when the device's availability state changes. */
         virtual void onStateChange(State state) = 0;
+
+        /** @brief Invoked when the device becomes or ceases to be the OS default output device. */
         virtual void onDefaultChange(bool bIsDefaultDevice) = 0;
+
+        /** @brief Invoked when the device's normalized master volume in [0.0, 1.0] changes. */
         virtual void onVolumeChange(float volume) = 0;
+
+        /** @brief Invoked when the device's master mute state changes. */
         virtual void onMuteChange(bool bMuted) = 0;
+
+        /** @brief Invoked when a new normalized peak amplitude sample in [0.0, 1.0] is recorded. */
         virtual void onPeakSample(float peak) = 0;
+
+        /**
+         * @brief Invoked when an AudioSession attaches to this device.
+         * @param audioSessionId Platform-assigned session identifier.
+         * @param pAudioSession  Weak pointer to the session; lock before use.
+         */
         virtual void onAudioSessionAdded(const std::string &audioSessionId, std::weak_ptr<AudioSession> pAudioSession) = 0;
+
+        /**
+         * @brief Invoked when an AudioSession detaches from or expires on this device.
+         * @param audioSessionId Identifier of the removed session.
+         */
         virtual void onAudioSessionRemoved(const std::string &audioSessionId) = 0;
     };
 
 public: /* Methods */
+    /** @brief Constructs an AudioDevice and acquires the shared NotificationDispatcher. */
     AudioDevice();
 
     /**
@@ -110,6 +143,7 @@ public: /* Methods */
     std::map<std::string, std::weak_ptr<AudioSession>> getSessions() const;
 
 public: /* Virtual Methods */
+    /** @brief Virtual destructor. */
     virtual ~AudioDevice();
 
     /**
@@ -131,15 +165,30 @@ public: /* Virtual Methods */
     virtual bool changeMute(bool bMuted) = 0;
 
 protected: /* Methods */
+    /**
+     * @name Protected Backend & Subclass Hooks
+     * @brief State-update and session-lifecycle helpers for platform backends and test doubles.
+     * @{
+     */
+    /** @brief Updates the cached device name and notifies observers if changed. */
     void updateName(std::string name);
+    /** @brief Updates the cached icon path and notifies observers if changed. */
     void updateIconPath(std::string iconPath);
+    /** @brief Updates the cached availability state and notifies observers if changed. */
     void updateState(State state);
+    /** @brief Updates the cached default-device flag and notifies observers if changed. */
     void updateDefault(bool bIsDefaultDevice);
+    /** @brief Updates the cached volume (with epsilon suppression) and notifies observers if changed. */
     void updateVolume(float volume);
+    /** @brief Updates the cached mute state and notifies observers if changed. */
     void updateMute(bool bMuted);
+    /** @brief Updates the cached peak sample (with epsilon suppression) and notifies observers if changed. */
     void updatePeakSample(float peak);
+    /** @brief Registers @p pAudioSession under @p audioSessionId and notifies observers. */
     void addSession(const std::string &audioSessionId, std::shared_ptr<AudioSession> pAudioSession);
+    /** @brief Removes the session keyed by @p audioSessionId and notifies observers. */
     void removeSession(const std::string &audioSessionId);
+    /** @} */
 
 private: /* Members */
     std::shared_ptr<NotificationDispatcher> m_dispatcher;

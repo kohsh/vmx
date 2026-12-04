@@ -1,3 +1,9 @@
+/**
+ * @file ObserverUtils.h
+ * @brief Internal helpers for observer list management, deduplication, and dispatch.
+ * @ingroup internal_core
+ */
+
 #pragma once
 
 /* ==== Application Includes =============================================== */
@@ -17,11 +23,28 @@
 
 namespace vmx
 {
+
+/**
+ * @brief Internal implementation utilities not part of the public vmx API.
+ * @ingroup internal_core
+ */
 namespace detail
 {
 
+/** @brief Default tolerance used to suppress insignificant floating-point jitter in volume/peak updates. */
 constexpr float kFloatComparisonEpsilon = 1e-4f;
 
+/**
+ * @brief Compares two normalized floating-point audio values while preserving exact `0.0f` and `1.0f` boundaries.
+ *
+ * Boundary values (`0.0f` and `1.0f`) are never coalesced with non-boundary values so
+ * silence and full-scale transitions always notify observers.
+ *
+ * @param a       First value.
+ * @param b       Second value.
+ * @param epsilon Maximum absolute difference considered equal for interior values.
+ * @return true if @p a and @p b are considered equivalent.
+ */
 inline bool
 floatNearlyEqual(float a, float b, float epsilon = kFloatComparisonEpsilon)
 {
@@ -32,6 +55,11 @@ floatNearlyEqual(float a, float b, float epsilon = kFloatComparisonEpsilon)
     return std::fabs(a - b) <= epsilon;
 }
 
+/**
+ * @brief Removes expired weak observer entries in place and returns a snapshot of live entries.
+ *
+ * Caller must hold the mutex guarding @p observers.
+ */
 template <typename ObserverT>
 std::vector<std::weak_ptr<ObserverT>>
 snapshotAndPrune(std::vector<std::weak_ptr<ObserverT>> &observers)
@@ -53,6 +81,12 @@ snapshotAndPrune(std::vector<std::weak_ptr<ObserverT>> &observers)
     return active;
 }
 
+/**
+ * @brief Enqueues @p callback on @p dispatcher for every live observer in @p observers.
+ *
+ * Each observer invocation is individually wrapped in a `try/catch` block so an exception
+ * thrown by one observer is logged and never prevents delivery to remaining observers.
+ */
 template <typename ObserverT, typename CallbackT>
 void
 dispatchToObservers(
@@ -91,6 +125,11 @@ dispatchToObservers(
     );
 }
 
+/**
+ * @brief Appends @p pObserver to @p observers if not already registered.
+ *
+ * Caller must hold the mutex guarding @p observers.
+ */
 template <typename ObserverT>
 void
 addUniqueObserver(
@@ -108,6 +147,11 @@ addUniqueObserver(
     }
 }
 
+/**
+ * @brief Removes @p pObserver and any expired entries from @p observers.
+ *
+ * Caller must hold the mutex guarding @p observers.
+ */
 template <typename ObserverT>
 void
 eraseObserver(
@@ -128,6 +172,9 @@ eraseObserver(
     );
 }
 
+/**
+ * @brief Updates @p field under @p mutex using a custom equality predicate and notifies observers on change.
+ */
 template <typename MutexT, typename ValueT, typename EqualFn, typename ObserverT>
 void
 updateFieldAndNotify(
@@ -151,6 +198,9 @@ updateFieldAndNotify(
     });
 }
 
+/**
+ * @brief Convenience overload of `updateFieldAndNotify()` using `std::equal_to<ValueT>`.
+ */
 template <typename MutexT, typename ValueT, typename ObserverT>
 void
 updateFieldAndNotify(

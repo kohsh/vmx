@@ -1,3 +1,9 @@
+/**
+ * @file MacOSAudioSession.h
+ * @brief macOS CoreAudio process-object and process-tap implementation of AudioSession.
+ * @ingroup internal_macos
+ */
+
 #pragma once
 
 /* ==== Application Includes =============================================== */
@@ -19,23 +25,52 @@
 namespace vmx
 {
 
+/**
+ * @brief CoreAudio per-process audio session backed by `MacOSProcessTap` on macOS 14.2+.
+ * @ingroup internal_macos
+ *
+ * Resolves process metadata (PID, bundle ID, `.app` display name and icon path), restores
+ * persisted volume/mute settings from `MacOSSessionStateCache`, and reports live macOS TCC
+ * permission transitions via `AudioSession::ControlCapability`.
+ */
 class MacOSAudioSession : public AudioSession
 {
 public: /* Methods */
+    /**
+     * @brief Creates a session bound to @p processObjectId on @p targetDeviceId.
+     *
+     * @param processObjectId CoreAudio process `AudioObjectID`.
+     * @param targetDeviceId  CoreAudio `AudioDeviceID` of the output endpoint.
+     * @param targetDeviceUid Persistent UID of the output endpoint (for aggregate tap routing).
+     * @param stateCache      Shared cache for restoring/persisting volume and mute settings.
+     */
     MacOSAudioSession(
         AudioObjectID processObjectId,
         AudioDeviceID targetDeviceId,
         const std::string &targetDeviceUid,
         std::shared_ptr<MacOSSessionStateCache> stateCache
     );
+
+    /** @brief Returns the string session identifier (stringified `AudioObjectID`). */
     std::string getId() const { return m_id; }
+
+    /** @brief Returns the CoreAudio process `AudioObjectID`. */
     AudioObjectID getObjectId() const { return m_processObjectId; }
+
+    /** @brief Consumes the latest peak sample from the process tap and updates session peak state. */
     float peakSample();
+
+    /** @brief Queries CoreAudio `kAudioProcessPropertyIsRunningOutput` and updates `AudioSession::State`. */
     void refreshState();
 
 public: /* Virtual Methods */
+    /** @brief Unregisters process listeners, drains the GCD queue, and tears down the process tap. */
     virtual ~MacOSAudioSession();
+
+    /** @brief Updates the tap's target gain and persists it in `MacOSSessionStateCache`. */
     virtual bool changeVolume(float volume) override;
+
+    /** @brief Updates the tap's mute state and persists it in `MacOSSessionStateCache`. */
     virtual bool changeMute(bool bMuted) override;
 
 private: /* Methods */

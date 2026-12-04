@@ -13,10 +13,12 @@ include(CMakePackageConfigHelpers)
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     option(VMX_BUILD_EXAMPLES    "whether or not examples should be built" ON)
     option(VMX_BUILD_TESTS       "whether or not unit tests should be built" ON)
+    option(VMX_BUILD_DOCS        "whether or not Doxygen documentation targets should be generated" OFF)
     option(VMX_BUILD_SRC_PACKAGE "whether or not the source package should be built" ON)
     option(VMX_INSTALL           "whether or not install targets should be generated" ON)
 else()
     option(VMX_BUILD_TESTS       "whether or not unit tests should be built" OFF)
+    option(VMX_BUILD_DOCS        "whether or not Doxygen documentation targets should be generated" OFF)
     option(VMX_INSTALL           "whether or not install targets should be generated" OFF)
 endif()
 
@@ -39,6 +41,17 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     if(VMX_BUILD_TESTS)
         enable_testing()
         add_subdirectory(tests)
+    endif()
+
+    if(VMX_BUILD_DOCS)
+        find_package(Doxygen REQUIRED dot)
+        add_custom_target(vmx_docs
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_SOURCE_DIR}/build/docs/html/internal
+            COMMAND ${DOXYGEN_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/docs/Doxyfile.public
+            COMMAND ${DOXYGEN_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/docs/Doxyfile.internal
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            COMMENT "Generating public and internal Doxygen documentation"
+        )
     endif()
 endif()
 

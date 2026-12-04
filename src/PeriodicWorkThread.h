@@ -1,3 +1,9 @@
+/**
+ * @file PeriodicWorkThread.h
+ * @brief Lightweight background thread for steady-clock periodic polling (e.g. peak metering).
+ * @ingroup internal_core
+ */
+
 #pragma once
 
 /* ==== Standard Library Includes ========================================== */
@@ -11,10 +17,22 @@
 namespace vmx
 {
 
+/**
+ * @brief Dedicated worker thread that invokes a callback at a configurable interval.
+ * @ingroup internal_core
+ *
+ * Passing a period of `0ms` pauses the worker on its condition variable without busy-waiting
+ * until `changePeriod()` sets a non-zero interval or `stop()` is called.
+ */
 class PeriodicWorkThread
 {
 public:
-    // Period of 0 pauses the loop until changed or stopped
+    /**
+     * @brief Starts the worker thread with an initial polling period.
+     *
+     * @param periodicFunction Callback invoked on each tick (outside internal locks).
+     * @param period           Initial interval between invocations; `0ms` starts paused.
+     */
     PeriodicWorkThread(std::function<void(void)> periodicFunction, std::chrono::milliseconds period)
       : m_periodicFunction(std::move(periodicFunction)),
         m_period(period),
@@ -22,6 +40,7 @@ public:
     {
     }
 
+    /** @brief Stops and joins the worker thread. */
     ~PeriodicWorkThread()
     {
         stop();
@@ -30,6 +49,11 @@ public:
     PeriodicWorkThread(const PeriodicWorkThread&) = delete;
     PeriodicWorkThread& operator=(const PeriodicWorkThread&) = delete;
 
+    /**
+     * @brief Updates the polling period and immediately wakes the worker thread.
+     *
+     * @param period New polling interval, or `0ms` to pause execution.
+     */
     void changePeriod(std::chrono::milliseconds period)
     {
         {
@@ -40,6 +64,11 @@ public:
         m_cv.notify_all();
     }
 
+    /**
+     * @brief Requests worker termination and joins the thread if joinable.
+     *
+     * Idempotent; safe to call explicitly prior to destroying resources captured by the callback.
+     */
     void stop()
     {
         {

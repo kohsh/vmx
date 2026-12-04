@@ -1,0 +1,30 @@
+# Doxygen configuration for the Public Library API (include/vmx/)
+# Outputs to: build/docs/html/
+
+@INCLUDE               = docs/Doxyfile.common
+
+PROJECT_NAME           = "vmx"
+PROJECT_BRIEF          = "Public C++20 API — Cross-Platform Volume Mixer Library"
+HTML_OUTPUT            = html
+
+INPUT                  = docs/mainpage-public.md \
+                         docs/testing-and-ci.md \
+                         docs/groups-public.dox \
+                         include/vmx
+USE_MDFILE_AS_MAINPAGE = docs/mainpage-public.md
+
+# Restrict strictly to the documented public library interface
+EXTRACT_ALL            = NO
+HIDE_UNDOC_MEMBERS     = YES
+HIDE_UNDOC_CLASSES     = YES
+INTERNAL_DOCS          = NO
+SOURCE_BROWSER         = NO
+SHOW_USED_FILES        = NO
+COLLABORATION_GRAPH    = NO
+INCLUDE_GRAPH          = NO
+INCLUDED_BY_GRAPH      = NO
+
+# Cool blue accent to visually distinguish Public API from Internal Docs
+HTML_COLORSTYLE_HUE    = 215
+HTML_COLORSTYLE_SAT    = 100
+HTML_COLORSTYLE_GAMMA  = 80

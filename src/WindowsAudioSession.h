@@ -1,3 +1,9 @@
+/**
+ * @file WindowsAudioSession.h
+ * @brief Windows WASAPI implementation of AudioSession and its COM event adapter.
+ * @ingroup internal_windows
+ */
+
 #pragma once
 
 /* ==== Application Includes =============================================== */
@@ -14,15 +20,34 @@ namespace vmx
 class WindowsAudioDevice;
 class CAudioSessionEvents;
 
+/**
+ * @brief WASAPI per-application audio session wrapper implementing `AudioSession` on Windows.
+ * @ingroup internal_windows
+ *
+ * Queries `IAudioSessionControl2`, `ISimpleAudioVolume`, and `IAudioMeterInformation` from
+ * `IAudioSessionControl`, resolves application display names (including Win32 version info
+ * fallbacks and the system-sounds session), and tracks live updates via `CAudioSessionEvents`.
+ */
 class WindowsAudioSession : public AudioSession
 {
 public: /* Methods */
+    /**
+     * @brief Wraps @p pAudioSessionControl, populates initial metadata, and registers `CAudioSessionEvents`.
+     * @param pAudioSessionControl WASAPI session control interface (retained via `AddRef()`).
+     */
     WindowsAudioSession(IAudioSessionControl *pAudioSessionControl);
+
+    /** @brief Returns the UTF-8 WASAPI session instance identifier. */
     std::string getId() const { return m_id; }
 
 public: /* Virtual Methods */
+    /** @brief Unregisters `CAudioSessionEvents` and releases all held COM interfaces. */
     virtual ~WindowsAudioSession();
+
+    /** @brief Sets the session's scalar master volume via `ISimpleAudioVolume`. */
     virtual bool changeVolume(float volume) override;
+
+    /** @brief Sets the session's mute flag via `ISimpleAudioVolume`. */
     virtual bool changeMute(bool bMute) override;
 
 private: /* Methods */
@@ -46,10 +71,20 @@ public: /* Friends */
     friend class CAudioSessionEvents;
 };
 
+/**
+ * @brief COM `IAudioSessionEvents` adapter forwarding session property changes to `WindowsAudioSession`.
+ * @ingroup internal_windows
+ */
 class CAudioSessionEvents : public IAudioSessionEvents
 {
 public: /* Methods */
+    /** @brief Constructs a session event adapter bound to @p parent. */
     CAudioSessionEvents(WindowsAudioSession &parent);
+
+    /**
+     * @name COM IUnknown & IAudioSessionEvents Overrides
+     * @{
+     */
     virtual ULONG STDMETHODCALLTYPE AddRef() override;
     virtual ULONG STDMETHODCALLTYPE Release() override;
     virtual HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, VOID **ppvInterface) override;
@@ -60,6 +95,7 @@ public: /* Methods */
     virtual HRESULT STDMETHODCALLTYPE OnGroupingParamChanged(LPCGUID NewGroupingParam, LPCGUID EventContext) override;
     virtual HRESULT STDMETHODCALLTYPE OnStateChanged(AudioSessionState NewState) override;
     virtual HRESULT STDMETHODCALLTYPE OnSessionDisconnected(AudioSessionDisconnectReason DisconnectReason) override;
+    /** @} */
 
 private: /* Members */
     LONG m_ref;

@@ -1,3 +1,9 @@
+/**
+ * @file MacOSVolumeMixer.h
+ * @brief macOS CoreAudio HAL implementation of VolumeMixer.
+ * @ingroup internal_macos
+ */
+
 #pragma once
 
 /* ==== Application Includes =============================================== */
@@ -23,13 +29,26 @@
 namespace vmx
 {
 
+/**
+ * @brief CoreAudio HAL backend implementing `VolumeMixer` on macOS.
+ * @ingroup internal_macos
+ *
+ * Detaches `kAudioHardwarePropertyRunLoop` so CoreAudio delivers notifications on a dedicated
+ * serial Grand Central Dispatch queue without requiring callers to run a `CFRunLoop`.
+ * Tracks output device topology, default output changes, and per-process audio attachments
+ * via `ProcessDeviceTracker`, while excluding internal `MacOSProcessTap` aggregate devices.
+ */
 class MacOSVolumeMixer : public VolumeMixer
 {
 public: /* Methods */
+    /** @brief Initializes CoreAudio listeners, discovers output devices/processes, and starts paused peak sampling. */
     MacOSVolumeMixer();
 
 public: /* Virtual Methods */
+    /** @brief Stops peak sampling, unregisters HAL listeners, drains the GCD queue, and releases devices. */
     virtual ~MacOSVolumeMixer();
+
+    /** @brief Updates the polling period of the internal `PeriodicWorkThread` driving peak metering. */
     virtual void setPeakSamplingPeriod(std::chrono::milliseconds period) override;
 
 private: /* Methods */

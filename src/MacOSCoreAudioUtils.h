@@ -1,3 +1,9 @@
+/**
+ * @file MacOSCoreAudioUtils.h
+ * @brief RAII wrappers and typed property query helpers for macOS CoreAudio and CoreFoundation.
+ * @ingroup internal_macos
+ */
+
 #pragma once
 
 /* ==== Application Includes =============================================== */
@@ -17,21 +23,35 @@
 namespace vmx
 {
 
+/** @brief Alias for per-session persisted settings in the macOS backend. @ingroup internal_macos */
 using MacOSSessionSettings = SessionSettings;
+
+/** @brief Alias for the shared session state cache in the macOS backend. @ingroup internal_macos */
 using MacOSSessionStateCache = SessionStateCache;
 
+/**
+ * @brief Low-level CoreAudio and CoreFoundation utility helpers.
+ * @ingroup internal_macos
+ */
 namespace macos
 {
 
+/**
+ * @brief RAII handle for CoreFoundation reference-counted objects (`CFTypeRef` subtypes).
+ * @ingroup internal_macos
+ * @tparam CFType CoreFoundation pointer type (e.g. `CFStringRef`, `CFURLRef`).
+ */
 template <typename CFType>
 class ScopedCFRef
 {
 public:
+    /** @brief Takes ownership of an existing retained CoreFoundation reference. */
     explicit ScopedCFRef(CFType ref = nullptr)
       : m_ref(ref)
     {
     }
 
+    /** @brief Releases the owned reference via `CFRelease()` if non-null. */
     ~ScopedCFRef()
     {
         if (m_ref != nullptr)
@@ -43,14 +63,22 @@ public:
     ScopedCFRef(const ScopedCFRef&) = delete;
     ScopedCFRef& operator=(const ScopedCFRef&) = delete;
 
+    /** @brief Returns the underlying CoreFoundation handle without transferring ownership. */
     CFType get() const { return m_ref; }
+
+    /** @brief Returns the address of the internal handle for CoreAudio out-parameters. */
     CFType* outPtr() { return &m_ref; }
+
+    /** @brief Returns true if a non-null reference is held. */
     explicit operator bool() const { return m_ref != nullptr; }
 
 private:
     CFType m_ref = nullptr;
 };
 
+/**
+ * @brief Converts a `CFStringRef` to a UTF-8 `std::string` (empty if null or conversion fails).
+ */
 inline std::string cfStringToUtf8(CFStringRef cfStr)
 {
     if (cfStr == nullptr)
@@ -75,6 +103,7 @@ inline std::string cfStringToUtf8(CFStringRef cfStr)
     return "";
 }
 
+/** @brief Returns true if CoreAudio object @p objectId exposes the specified property address. */
 inline bool hasProperty(
     AudioObjectID objectId,
     AudioObjectPropertySelector selector,
@@ -86,6 +115,7 @@ inline bool hasProperty(
     return AudioObjectHasProperty(objectId, &address) != 0;
 }
 
+/** @brief Returns true if the specified CoreAudio property exists and is writable. */
 inline bool isPropertySettable(
     AudioObjectID objectId,
     AudioObjectPropertySelector selector,
@@ -107,6 +137,7 @@ inline bool isPropertySettable(
     return settable != 0;
 }
 
+/** @brief Reads a fixed-size scalar or struct property from a CoreAudio object. */
 template <typename T>
 std::optional<T> getPropertyData(
     AudioObjectID objectId,
@@ -130,6 +161,7 @@ std::optional<T> getPropertyData(
     return value;
 }
 
+/** @brief Writes a fixed-size property value to a CoreAudio object, returning its `OSStatus`. */
 template <typename T>
 OSStatus setPropertyData(
     AudioObjectID objectId,
@@ -143,6 +175,7 @@ OSStatus setPropertyData(
     return AudioObjectSetPropertyData(objectId, &address, 0, nullptr, sizeof(T), &value);
 }
 
+/** @brief Reads a variable-length array property from a CoreAudio object (empty on failure). */
 template <typename T>
 std::vector<T> getPropertyArray(
     AudioObjectID objectId,
@@ -172,6 +205,7 @@ std::vector<T> getPropertyArray(
     return items;
 }
 
+/** @brief Reads a `CFStringRef` property from a CoreAudio object and converts it to UTF-8. */
 inline std::optional<std::string> getStringProperty(
     AudioObjectID objectId,
     AudioObjectPropertySelector selector,
@@ -198,6 +232,7 @@ inline std::optional<std::string> getStringProperty(
     return cfStringToUtf8(cfStr.get());
 }
 
+/** @brief Reads a `CFURLRef` property from a CoreAudio object and returns its POSIX filesystem path. */
 inline std::optional<std::string> getUrlPathProperty(
     AudioObjectID objectId,
     AudioObjectPropertySelector selector,
@@ -230,6 +265,7 @@ inline std::optional<std::string> getUrlPathProperty(
     return cfStringToUtf8(pathStr.get());
 }
 
+/** @brief Returns the total number of output channels reported by `kAudioDevicePropertyStreamConfiguration`. */
 inline UInt32 getOutputChannelCount(AudioDeviceID deviceId)
 {
     const AudioObjectPropertyAddress address = {

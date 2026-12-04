@@ -1,3 +1,9 @@
+/**
+ * @file WindowsVolumeMixer.h
+ * @brief Windows WASAPI / MMDevice API implementation of VolumeMixer.
+ * @ingroup internal_windows
+ */
+
 #pragma once
 
 /* ==== Application Includes =============================================== */
@@ -18,13 +24,25 @@ namespace vmx
 
 class CMMNotificationClient;
 
+/**
+ * @brief WASAPI / Core Audio backend implementing `VolumeMixer` on Windows.
+ * @ingroup internal_windows
+ *
+ * Enumerates active audio render endpoints via `IMMDeviceEnumerator`, registers a
+ * `CMMNotificationClient` for hot-plug/default/property events, and drives endpoint and
+ * session peak polling via `PeriodicWorkThread`.
+ */
 class WindowsVolumeMixer : public VolumeMixer
 {
 public: /* Methods */
+    /** @brief Initializes COM, enumerates active render endpoints, and registers endpoint notifications. */
     WindowsVolumeMixer();
 
 public: /* Virtual Methods */
+    /** @brief Stops peak polling, unregisters endpoint notifications, and releases COM interfaces. */
     virtual ~WindowsVolumeMixer();
+
+    /** @brief Updates the polling period of the internal `PeriodicWorkThread` driving peak metering. */
     virtual void setPeakSamplingPeriod(std::chrono::milliseconds period) override;
 
 private: /* Methods */
@@ -46,10 +64,20 @@ public: /* Friends */
     friend class CMMNotificationClient;
 };
 
+/**
+ * @brief COM `IMMNotificationClient` adapter forwarding Windows endpoint events to `WindowsVolumeMixer`.
+ * @ingroup internal_windows
+ */
 class CMMNotificationClient : public IMMNotificationClient
 {
 public: /* Methods */
+    /** @brief Constructs a notification client bound to @p parent. */
     CMMNotificationClient(WindowsVolumeMixer &parent);
+
+    /**
+     * @name COM IUnknown & IMMNotificationClient Overrides
+     * @{
+     */
     virtual ULONG STDMETHODCALLTYPE AddRef() override;
     virtual ULONG STDMETHODCALLTYPE Release() override;
     virtual HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, VOID **ppvInterface) override;
@@ -58,6 +86,7 @@ public: /* Methods */
     virtual HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR pwstrDeviceId) override;
     virtual HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR pwstrDeviceId, DWORD dwNewState) override;
     virtual HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR pwstrDeviceId, const PROPERTYKEY key) override;
+    /** @} */
 
 private: /* Members */
     LONG m_ref;

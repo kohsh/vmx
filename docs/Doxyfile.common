@@ -1,0 +1,71 @@
+# Shared Doxygen configuration for vmx (included by Doxyfile.public and Doxyfile.internal)
+
+PROJECT_NUMBER         = 0.2.0
+OUTPUT_DIRECTORY       = build/docs
+CREATE_SUBDIRS         = NO
+OPTIMIZE_OUTPUT_FOR_C  = NO
+TAB_SIZE               = 4
+
+# Paths & includes
+STRIP_FROM_PATH        = .
+STRIP_FROM_INC_PATH    = include
+FULL_PATH_NAMES        = YES
+
+# Markdown & formatting
+MARKDOWN_SUPPORT       = YES
+TOC_INCLUDE_HEADINGS   = 3
+AUTOLINK_SUPPORT       = YES
+JAVADOC_AUTOBRIEF      = NO
+SORT_MEMBER_DOCS       = NO
+SORT_BRIEF_DOCS        = NO
+DISTRIBUTE_GROUP_DOC   = NO
+
+# Extraction defaults (overridden per view in Doxyfile.public / Doxyfile.internal)
+EXTRACT_PRIVATE        = NO
+EXTRACT_STATIC         = NO
+EXTRACT_LOCAL_CLASSES  = NO
+EXTRACT_ANON_NSPACES   = NO
+HIDE_FRIEND_COMPOUNDS  = YES
+HIDE_IN_BODY_DOCS      = YES
+SHOW_FILES             = YES
+SHOW_NAMESPACES        = YES
+
+# Strict documentation hygiene
+QUIET                  = YES
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = NO
+WARN_IF_DOC_ERROR      = YES
+WARN_IF_INCOMPLETE_DOC = YES
+WARN_NO_PARAMDOC       = NO
+WARN_AS_ERROR          = YES
+
+# Input filters
+FILE_PATTERNS          = *.h *.md *.dox
+RECURSIVE              = NO
+IMAGE_PATH             = examples/ftxui-observer
+
+# HTML output & navigation
+GENERATE_HTML          = YES
+HTML_EXTRA_STYLESHEET  = docs/doxygen-custom.css
+GENERATE_TREEVIEW      = YES
+DISABLE_INDEX          = NO
+SEARCHENGINE           = YES
+GENERATE_LATEX         = NO
+GENERATE_MAN           = NO
+GENERATE_RTF           = NO
+GENERATE_XML           = NO
+
+# Preprocessor (ensure Windows COM macros parse cleanly on Linux CI runners)
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = STDMETHODCALLTYPE= \
+                         NOMINMAX
+
+# Graphviz diagrams
+HAVE_DOT               = YES
+CLASS_GRAPH            = YES
+UML_LOOK               = YES
+DOT_IMAGE_FORMAT       = svg
+INTERACTIVE_SVG        = YES
+DOT_GRAPH_MAX_NODES    = 50

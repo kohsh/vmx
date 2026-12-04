@@ -1,0 +1,34 @@
+# Doxygen configuration for Internal Implementation Documentation (src/ + include/vmx/)
+# Outputs to: build/docs/html/internal/
+
+@INCLUDE               = docs/Doxyfile.common
+
+PROJECT_NAME           = "vmx (Internals)"
+PROJECT_BRIEF          = "Internal Implementation Documentation — Core Infrastructure & OS Backends"
+HTML_OUTPUT            = html/internal
+
+INPUT                  = docs/mainpage-internal.md \
+                         docs/architecture.md \
+                         docs/testing-and-ci.md \
+                         docs/groups-public.dox \
+                         docs/groups-internal.dox \
+                         include/vmx \
+                         src
+USE_MDFILE_AS_MAINPAGE = docs/mainpage-internal.md
+STRIP_FROM_INC_PATH    = include src
+
+# Include all internal modules, source browser, and dependency diagrams
+EXTRACT_ALL            = YES
+HIDE_UNDOC_MEMBERS     = NO
+HIDE_UNDOC_CLASSES     = NO
+INTERNAL_DOCS          = YES
+SOURCE_BROWSER         = YES
+SHOW_USED_FILES        = YES
+COLLABORATION_GRAPH    = YES
+INCLUDE_GRAPH          = YES
+INCLUDED_BY_GRAPH      = YES
+
+# Distinct warm terracotta accent to visually separate Internal Docs from Public API
+HTML_COLORSTYLE_HUE    = 15
+HTML_COLORSTYLE_SAT    = 85
+HTML_COLORSTYLE_GAMMA  = 80

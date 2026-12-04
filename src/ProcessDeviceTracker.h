@@ -1,3 +1,9 @@
+/**
+ * @file ProcessDeviceTracker.h
+ * @brief Stateful resolver that preserves process-to-device bindings across transient pauses.
+ * @ingroup internal_core
+ */
+
 #pragma once
 
 /* ==== Standard Library Includes ========================================== */
@@ -10,17 +16,34 @@ namespace vmx
 
 /**
  * @brief Tracks process-to-output-device bindings across transient pause/detach events.
+ * @ingroup internal_core
  *
  * On macOS, applications frequently release their CoreAudio output device when
- * paused (causing kAudioProcessPropertyDevices to become empty) while their
+ * paused (causing `kAudioProcessPropertyDevices` to become empty) while their
  * audio process object remains alive. Retaining the last-known device binding
  * while the process stays alive keeps its process tap armed so resuming
  * playback does not leak unattenuated audio frames.
+ *
+ * @tparam ProcessId Identifier type for audio processes (e.g. `AudioObjectID`).
+ * @tparam DeviceId  Identifier type for output devices (e.g. `AudioDeviceID`).
  */
 template <typename ProcessId, typename DeviceId>
 class ProcessDeviceTracker
 {
 public:
+    /**
+     * @brief Computes the effective `DeviceId -> {ProcessId}` assignment for the current snapshot.
+     *
+     * Processes that exited (absent from @p activeProcesses) are forgotten. Alive processes
+     * that temporarily report no attached devices retain their last-known valid device(s),
+     * migrating automatically to the new @p defaultDeviceId when the system default changes.
+     *
+     * @param activeProcesses       Set of currently alive audio process IDs.
+     * @param currentProcessDevices Observed process-to-device attachments from the OS.
+     * @param knownDevices          Set of currently valid output device IDs.
+     * @param defaultDeviceId       Optional current default output device ID for migration.
+     * @return Map from each device ID to the set of process IDs that should be attached to it.
+     */
     std::map<DeviceId, std::set<ProcessId>> resolve(
         const std::set<ProcessId> &activeProcesses,
         const std::map<ProcessId, std::set<DeviceId>> &currentProcessDevices,

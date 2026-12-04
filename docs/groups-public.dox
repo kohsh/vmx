@@ -1,0 +1,9 @@
+/**
+ * @defgroup public_api Public Library API
+ * @brief Stable, platform-agnostic C++20 interface installed under `<vmx/*.h>`.
+ *
+ * Library consumers should include `<vmx/VolumeMixer.h>` (which transitively includes
+ * `<vmx/AudioDevice.h>`, `<vmx/AudioSession.h>`, and `<vmx/Log.h>`) and link against
+ * the `vmx::core` CMake target. No OS-specific headers (`<windows.h>`, CoreAudio) are
+ * exposed through the public interface.
+ */

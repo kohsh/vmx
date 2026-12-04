@@ -1,3 +1,9 @@
+/**
+ * @file MacOSProcessTap.h
+ * @brief macOS 14.2+ CoreAudio process tap and real-time DSP interception engine.
+ * @ingroup internal_macos
+ */
+
 #pragma once
 
 /* ==== Standard Library Includes ========================================== */
@@ -13,9 +19,32 @@
 namespace vmx
 {
 
+/**
+ * @brief Intercepts, attenuates, and meters a single application's audio via CoreAudio process taps.
+ * @ingroup internal_macos
+ *
+ * Uses macOS 14.2+ `AudioHardwareCreateProcessTap` combined with a private CoreAudio aggregate
+ * device and a lock-free real-time `AudioDeviceIOProc` backed by `vmx::dsp::applyRampedGain()`.
+ *
+ * To avoid silencing target applications before macOS System Audio Recording (TCC) permission
+ * is granted, taps start passively in `CATapUnmuted` mode until non-zero audio is observed by
+ * any tap in the host process, then seamlessly promote to `CATapMutedWhenTapped` interception.
+ * Also monitors target and aggregate device configuration changes for automatic recovery.
+ */
 class MacOSProcessTap
 {
 public: /* Factory */
+    /**
+     * @brief Creates and starts a process tap targeting @p processObjectId on @p targetDeviceId.
+     *
+     * @param processObjectId CoreAudio process object to tap.
+     * @param targetDeviceId  Destination output device ID.
+     * @param targetDeviceUid Destination output device UID for aggregate sub-device wiring.
+     * @param initialVolume   Initial normalized gain in [0.0, 1.0].
+     * @param bInitialMuted   Initial mute flag.
+     * @param onAuthorized    Optional callback invoked once TCC authorization is observed.
+     * @return Running tap instance, or `nullptr` if process taps are unavailable or creation fails.
+     */
     static std::unique_ptr<MacOSProcessTap> create(
         AudioObjectID processObjectId,
         AudioDeviceID targetDeviceId,
@@ -26,16 +55,30 @@ public: /* Factory */
     );
 
 public: /* Methods */
+    /** @brief Stops the IOProc, destroys the private aggregate device, and releases the process tap. */
     ~MacOSProcessTap();
     MacOSProcessTap(const MacOSProcessTap&) = delete;
     MacOSProcessTap& operator=(const MacOSProcessTap&) = delete;
 
+    /** @brief Sets the target normalized volume in [0.0, 1.0] (ramped smoothly on the IO thread). */
     void setVolume(float volume);
+
+    /** @brief Sets the mute flag (ramped smoothly to/from `0.0f` on the IO thread). */
     void setMute(bool bMuted);
+
+    /** @brief Atomically reads and resets the maximum post-gain peak observed since the last call. */
     float consumePeak();
+
+    /** @brief Returns true if the CoreAudio aggregate IOProc is currently running. */
     bool isActive() const { return m_bStarted; }
+
+    /** @brief Returns true if TCC audio capture authorization has been observed for this tap or process. */
     bool isAuthorized() const;
+
+    /** @brief Returns true if any `MacOSProcessTap` in the current process has observed authorized audio. */
     static bool isProcessAuthorized();
+
+    /** @brief UID prefix applied to private aggregate devices so `MacOSVolumeMixer` filters them out. */
     static constexpr const char* kAggregateUidPrefix = "com.vmx.tap-aggregate.";
 
 private: /* Methods */

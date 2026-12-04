@@ -1,3 +1,9 @@
+/**
+ * @file WindowsAudioDevice.h
+ * @brief Windows WASAPI implementation of AudioDevice and its COM event adapters.
+ * @ingroup internal_windows
+ */
+
 #pragma once
 
 /* ==== Application Includes =============================================== */
@@ -20,15 +26,37 @@ class CAudioSessionLifetimeObserver;
 class CAudioSessionNotification;
 class CAudioEndpointVolumeCallback;
 
+/**
+ * @brief WASAPI render endpoint wrapper implementing `AudioDevice` on Windows.
+ * @ingroup internal_windows
+ *
+ * Activates `IAudioSessionManager2`, `IAudioEndpointVolume`, and `IAudioMeterInformation`
+ * on the underlying `IMMDevice`, discovers existing and newly created audio sessions, and
+ * uses a dedicated `QueuedWorkThread` to unregister and destroy expired sessions safely off
+ * COM callback threads.
+ */
 class WindowsAudioDevice : public AudioDevice
 {
 public: /* Methods */
+    /**
+     * @brief Wraps an `IMMDevice`, reads initial properties/sessions, and registers COM callbacks.
+     *
+     * @param pMMDevice      WASAPI render endpoint interface (retained via `AddRef()`).
+     * @param bDefaultDevice Whether this endpoint is currently the system default console render device.
+     */
     WindowsAudioDevice(IMMDevice *pMMDevice, bool bDefaultDevice);
+
+    /** @brief Returns the UTF-8 Windows endpoint identifier string. */
     std::string getId() const { return m_id; }
 
 public: /* Virtual Methods */
+    /** @brief Unregisters COM callbacks, drains deferred teardown work, and releases sessions. */
     virtual ~WindowsAudioDevice();
+
+    /** @brief Sets the endpoint's scalar master volume via `IAudioEndpointVolume`. */
     virtual bool changeVolume(float volume) override;
+
+    /** @brief Sets the endpoint's master mute state via `IAudioEndpointVolume`. */
     virtual bool changeMute(bool bMute) override;
 
 private: /* Methods */
@@ -61,11 +89,23 @@ public: /* Friends */
     friend class CAudioSessionLifetimeObserver;
 };
 
+/**
+ * @brief COM `IAudioSessionEvents` observer monitoring session expiration/disconnection for teardown.
+ * @ingroup internal_windows
+ */
 class CAudioSessionLifetimeObserver : public IAudioSessionEvents
 {
 public: /* Methods */
+    /** @brief Registers for lifecycle events on @p pAudioSessionControl for @p audioSessionId. */
     CAudioSessionLifetimeObserver(WindowsAudioDevice &parent, const std::string &audioSessionId, IAudioSessionControl *pAudioSessionControl);
+
+    /** @brief Unregisters from `IAudioSessionControl` on destruction. */
     virtual ~CAudioSessionLifetimeObserver();
+
+    /**
+     * @name COM IUnknown & IAudioSessionEvents Overrides
+     * @{
+     */
     virtual ULONG STDMETHODCALLTYPE AddRef() override;
     virtual ULONG STDMETHODCALLTYPE Release() override;
     virtual HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, VOID **ppvInterface) override;
@@ -76,7 +116,12 @@ public: /* Methods */
     virtual HRESULT STDMETHODCALLTYPE OnGroupingParamChanged(LPCGUID NewGroupingParam, LPCGUID EventContext) override;
     virtual HRESULT STDMETHODCALLTYPE OnStateChanged(AudioSessionState NewState) override;
     virtual HRESULT STDMETHODCALLTYPE OnSessionDisconnected(AudioSessionDisconnectReason DisconnectReason) override;
+    /** @} */
+
+    /** @brief Marks the observed session as eligible for deferred teardown. */
     void markForDeletion();
+
+    /** @brief Returns true if the session has been marked for deferred teardown. */
     bool isReadyForDeletion() const;
 
 private: /* Members */
@@ -87,28 +132,50 @@ private: /* Members */
     bool m_bReadyForDeletion;
 };
 
+/**
+ * @brief COM `IAudioSessionNotification` adapter notifying `WindowsAudioDevice` of newly created sessions.
+ * @ingroup internal_windows
+ */
 class CAudioSessionNotification : public IAudioSessionNotification
 {
 public: /* Methods */
+    /** @brief Constructs a session-creation listener bound to @p parent. */
     CAudioSessionNotification(WindowsAudioDevice &parent);
+
+    /**
+     * @name COM IUnknown & IAudioSessionNotification Overrides
+     * @{
+     */
     virtual ULONG STDMETHODCALLTYPE AddRef() override;
     virtual ULONG STDMETHODCALLTYPE Release() override;
     virtual HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, VOID **ppvInterface) override;
     virtual HRESULT STDMETHODCALLTYPE OnSessionCreated(IAudioSessionControl *NewSession) override;
+    /** @} */
 
 private: /* Members */
     LONG m_ref;
     WindowsAudioDevice &m_parent;
 };
 
+/**
+ * @brief COM `IAudioEndpointVolumeCallback` adapter forwarding master volume/mute changes to `WindowsAudioDevice`.
+ * @ingroup internal_windows
+ */
 class CAudioEndpointVolumeCallback : public IAudioEndpointVolumeCallback
 {
 public: /* Methods */
+    /** @brief Constructs an endpoint volume callback bound to @p parent. */
     CAudioEndpointVolumeCallback(WindowsAudioDevice &parent);
+
+    /**
+     * @name COM IUnknown & IAudioEndpointVolumeCallback Overrides
+     * @{
+     */
     virtual ULONG STDMETHODCALLTYPE AddRef() override;
     virtual ULONG STDMETHODCALLTYPE Release() override;
     virtual HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, VOID **ppvInterface) override;
     virtual HRESULT STDMETHODCALLTYPE OnNotify(PAUDIO_VOLUME_NOTIFICATION_DATA pNotify) override;
+    /** @} */
 
 private: /* Members */
     LONG m_ref;

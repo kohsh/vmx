@@ -1,0 +1,72 @@
+name: Documentation
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Doxygen and Graphviz
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends doxygen graphviz
+
+      - name: Prepare output directories
+        run: mkdir -p build/docs/html/internal
+
+      - name: Generate Public API documentation
+        run: doxygen docs/Doxyfile.public
+
+      - name: Generate Internal Implementation documentation
+        run: doxygen docs/Doxyfile.internal
+
+      - name: Verify generated site layout
+        run: |
+          test -f build/docs/html/index.html
+          test -f build/docs/html/testing_and_ci.html
+          test -f build/docs/html/group__public__api.html
+          test -f build/docs/html/internal/index.html
+          test -f build/docs/html/internal/internal_architecture.html
+          test -f build/docs/html/internal/testing_and_ci.html
+          test -f build/docs/html/internal/group__internal__impl.html
+          touch build/docs/html/.nojekyll
+
+      - name: Configure GitHub Pages
+        if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/docs/html
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
