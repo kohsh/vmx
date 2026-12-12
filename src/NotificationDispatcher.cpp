@@ -9,6 +9,13 @@
 namespace vmx
 {
 
+namespace
+{
+/// Set on a dispatcher's worker thread when one of its tasks destroyed the
+/// dispatcher: run() then returns without touching the freed object.
+thread_local bool t_bDispatcherDestroyed = false;
+} // namespace
+
 std::shared_ptr<NotificationDispatcher>
 NotificationDispatcher::acquire()
 {
@@ -48,6 +55,7 @@ NotificationDispatcher::~NotificationDispatcher()
         {
             logMessage(LogLevel::Info, "NotificationDispatcher",
                 "Destroyed from within dispatcher thread; detaching worker thread instead of joining");
+            t_bDispatcherDestroyed = true;
             m_thread.detach();
         }
     }
@@ -96,6 +104,14 @@ NotificationDispatcher::run()
         catch (...)
         {
             logMessage(LogLevel::Error, "NotificationDispatcher", "Unknown exception in queued task");
+        }
+
+        // The task, or what it captured, may have released the last owner of
+        // this dispatcher; then `this` is gone and the loop must not go on.
+        task = nullptr;
+        if (t_bDispatcherDestroyed)
+        {
+            return;
         }
     }
 }
