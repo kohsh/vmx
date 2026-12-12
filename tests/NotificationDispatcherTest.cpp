@@ -1,6 +1,9 @@
 #include "TestHelpers.h"
 
+#include <chrono>
+#include <future>
 #include <mutex>
+#include <thread>
 #include <stdexcept>
 #include <vector>
 
@@ -61,4 +64,30 @@ TEST(NotificationDispatcherTest, AcquireReturnsSharedInstanceWhileAlive)
     auto d2 = NotificationDispatcher::acquire();
     EXPECT_NE(d1, nullptr);
     EXPECT_EQ(d1.get(), d2.get());
+}
+
+TEST(NotificationDispatcherTest, StopsCleanlyWhenATaskReleasesTheLastOwner)
+{
+    std::promise<void> go;
+    std::promise<void> done;
+    auto goFuture = go.get_future().share();
+    auto doneFuture = done.get_future();
+    {
+        auto dispatcher = NotificationDispatcher::acquire();
+        auto lastOwner = std::make_shared<std::shared_ptr<NotificationDispatcher>>(dispatcher);
+        dispatcher->enqueue([lastOwner, goFuture, &done]()
+        {
+            goFuture.wait();
+            lastOwner->reset(); // destroys the dispatcher on its own thread
+            done.set_value();
+        });
+    }
+    go.set_value();
+    ASSERT_EQ(doneFuture.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+
+    // Give the detached worker time to (wrongly) touch the freed dispatcher;
+    // the sanitizer builds report it if it does.
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    auto next = NotificationDispatcher::acquire();
+    EXPECT_NE(next, nullptr);
 }
