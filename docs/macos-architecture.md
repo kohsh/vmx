@@ -284,6 +284,12 @@ Key invariants enforced by `ProcessDeviceTracker::resolve()`:
   device is unplugged).
 - **Clean exit cleanup**: As soon as a process disappears from `activeProcesses`, its retained entry
   is erased so a later reuse of the same `AudioObjectID` starts fresh.
+- **Pinned processes are always present**: `resolve()` takes an optional `pinnedProcesses` map.
+  `MacOSVolumeMixer` pins `systemsoundserverd` (the system sounds daemon) to the
+  `kAudioHardwarePropertyDefaultSystemOutputDevice`, the device Sound settings plays sound effects
+  through. While the daemon plays nothing it sits on that device instead of being ignored, so the
+  System Sounds session is always there, as on Windows; while it plays, it follows the devices it
+  actually uses. The mixer listens for changes of the system output device and moves it.
 
 ### Cross-Session Settings Persistence (`SessionStateCache`)
 Because CoreAudio has no OS-side per-app mixer database, `MacOSVolumeMixer` owns a shared
@@ -310,6 +316,11 @@ fallback chain:
    use the suffix after the last `'.'` of the reverse-DNS bundle ID (e.g., `com.apple.Music` &rarr;
    `"Music"`).
 4. Final fallback: `"PID <pid>"` (or the stringified `AudioObjectID`).
+
+`systemsoundserverd` (recognized by `vmx::isMacOSSystemSoundsProcess()` in `src/SystemSounds.h`,
+from its executable name or bundle ID) skips the chain: it is named `"System Sounds"`, as on
+Windows, its `isSystemSounds()` is true, and its icon path is the System Settings Sound pane
+(`/System/Library/ExtensionKit/Extensions/Sound.appex`), since the daemon has no icon of its own.
 
 ---
 
