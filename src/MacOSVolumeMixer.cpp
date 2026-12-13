@@ -1,6 +1,7 @@
 /* ==== Application Includes =============================================== */
 #include "MacOSVolumeMixer.h"
 #include "MacOSProcessTap.h"
+#include "SystemSounds.h"
 #include <vmx/Log.h>
 
 /* ==== Standard Library Includes ========================================== */
@@ -14,6 +15,7 @@
 
 /* ==== Operating System Includes ========================================== */
 #include <Block.h>
+#include <libproc.h>
 #include <unistd.h>
 
 /* ==== Macros ============================================================= */
@@ -100,6 +102,7 @@ MacOSVolumeMixer::MacOSVolumeMixer()
     const AudioObjectPropertyAddress systemAddresses[] = {
         { kAudioHardwarePropertyDevices,             kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
         { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+        { kAudioHardwarePropertyDefaultSystemOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
         { kAudioHardwarePropertyProcessObjectList,   kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
     };
 
@@ -378,23 +381,55 @@ MacOSVolumeMixer::refreshProcesses()
         kAudioObjectPropertyScopeGlobal
     );
 
+    // Sound effects and alerts play on the "system output" device (Sound settings:
+    // "Play sound effects through"), which is usually the default output device.
+    std::optional<AudioDeviceID> systemOutputDeviceId = macos::getPropertyData<AudioDeviceID>(
+        kAudioObjectSystemObject,
+        kAudioHardwarePropertyDefaultSystemOutputDevice,
+        kAudioObjectPropertyScopeGlobal
+    );
+    if (!systemOutputDeviceId.has_value() || *systemOutputDeviceId == kAudioObjectUnknown)
+    {
+        systemOutputDeviceId = defaultDeviceId;
+    }
+
     const pid_t selfPid = getpid();
     std::set<AudioObjectID> currentProcessSet;
+    // The system sounds daemon is always present, like Windows' System Sounds session:
+    // pinned to the system output device while it plays nothing.
+    std::map<AudioObjectID, AudioDeviceID> pinnedProcesses;
     std::map<AudioObjectID, std::set<AudioDeviceID>> currentProcessDevices;
 
     for (AudioObjectID procId : processObjectIds)
     {
         // Never tap our own process (which outputs tapped audio via our private
         // aggregate devices), otherwise we would create a feedback loop.
+        std::string executablePath;
         if (auto pid = macos::getPropertyData<pid_t>(procId, kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal))
         {
             if (*pid == selfPid)
             {
                 continue;
             }
+            char pathBuf[PROC_PIDPATHINFO_MAXSIZE] = { 0 };
+            const int len = proc_pidpath(*pid, pathBuf, sizeof(pathBuf));
+            if (len > 0)
+            {
+                executablePath.assign(pathBuf, static_cast<size_t>(len));
+            }
         }
 
         currentProcessSet.insert(procId);
+
+        if (systemOutputDeviceId.has_value() && *systemOutputDeviceId != kAudioObjectUnknown)
+        {
+            const std::string bundleId = macos::getStringProperty(
+                procId, kAudioProcessPropertyBundleID, kAudioObjectPropertyScopeGlobal).value_or("");
+            if (isMacOSSystemSoundsProcess(executablePath, bundleId))
+            {
+                pinnedProcesses[procId] = *systemOutputDeviceId;
+            }
+        }
 
         const auto outputDevices = macos::getPropertyArray<AudioDeviceID>(
             procId,
@@ -454,7 +489,8 @@ MacOSVolumeMixer::refreshProcesses()
             currentProcessSet,
             currentProcessDevices,
             knownDeviceIds,
-            validDefaultDevice
+            validDefaultDevice,
+            pinnedProcesses
         );
     }
 
@@ -525,6 +561,10 @@ MacOSVolumeMixer::onSystemPropertyChanged(
                 break;
             case kAudioHardwarePropertyDefaultOutputDevice:
                 bDefaultChanged = true;
+                break;
+            case kAudioHardwarePropertyDefaultSystemOutputDevice:
+                // Moves the system sounds session to the new sound effects device.
+                bProcessesChanged = true;
                 break;
             case kAudioHardwarePropertyProcessObjectList:
                 bProcessesChanged = true;

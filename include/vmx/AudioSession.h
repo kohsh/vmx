@@ -133,7 +133,7 @@ public: /* Methods */
     /** @brief Returns the OS process identifier (PID) of the owning process, or 0 if unavailable. */
     uint32_t getProcessId() const;
 
-    /** @brief Returns true if this session represents OS system sounds (Windows). */
+    /** @brief Returns true if this session represents OS system sounds (Windows' System Sounds session; `systemsoundserverd` on macOS). */
     bool isSystemSounds() const;
 
     /** @brief Returns the current per-session control capability / authorization status. */

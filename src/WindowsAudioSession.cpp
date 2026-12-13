@@ -1,5 +1,6 @@
 /* ==== Application Includes =============================================== */
 #include "WindowsAudioSession.h"
+#include "SystemSounds.h"
 #include <vmx/Log.h>
 
 /* ==== Standard Library Includes ========================================== */
@@ -27,7 +28,7 @@ std::string windowName(unsigned int processId, bool bSystemsSoundSession)
 
     if (bSystemsSoundSession)
     {
-        return "System Sounds";
+        return std::string(kSystemSoundsName);
     }
 
     ScopedHandle handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId));

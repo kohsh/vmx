@@ -48,13 +48,18 @@ public:
      * @param currentProcessDevices Observed process-to-device attachments from the OS.
      * @param knownDevices          Set of currently valid output device IDs.
      * @param defaultDeviceId       Optional current default output device ID for migration.
+     * @param pinnedProcesses       Processes that are always attached: while one reports no
+     *                              devices of its own it sits on the device given here (e.g. the
+     *                              macOS system sounds daemon, on the device that plays sound
+     *                              effects), even if it never played anything.
      * @return Map from each device ID to the set of process IDs that should be attached to it.
      */
     std::map<DeviceId, std::set<ProcessId>> resolve(
         const std::set<ProcessId> &activeProcesses,
         const std::map<ProcessId, std::set<DeviceId>> &currentProcessDevices,
         const std::set<DeviceId> &knownDevices,
-        std::optional<DeviceId> defaultDeviceId = std::nullopt
+        std::optional<DeviceId> defaultDeviceId = std::nullopt,
+        const std::map<ProcessId, DeviceId> &pinnedProcesses = {}
     )
     {
         const bool bValidDefault =
@@ -109,6 +114,15 @@ public:
                 {
                     deviceToProcesses[devId].insert(procId);
                 }
+                continue;
+            }
+
+            // A pinned process is always present: idle, it sits on its pinned device.
+            if (auto pinIt = pinnedProcesses.find(procId);
+                pinIt != pinnedProcesses.end() && knownDevices.contains(pinIt->second))
+            {
+                m_lastDevicesByProcess[procId] = { pinIt->second };
+                deviceToProcesses[pinIt->second].insert(procId);
                 continue;
             }
 

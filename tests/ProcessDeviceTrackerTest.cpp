@@ -154,3 +154,47 @@ TEST(ProcessDeviceTrackerTest, MovesProcessWhenItExplicitlySwitchesOutputDevice)
     ASSERT_TRUE(result.contains(2u));
     EXPECT_EQ(result.at(2u), (std::set<uint32_t>{ 100u }));
 }
+
+TEST(ProcessDeviceTrackerTest, PinnedIdleProcessSitsOnItsPinnedDevice)
+{
+    ProcessDeviceTracker<uint32_t, uint32_t> tracker;
+
+    // Never attached to any device, but pinned to device 2: present anyway.
+    auto result = tracker.resolve(
+        /*activeProcesses=*/{ 100u, 200u },
+        /*currentProcessDevices=*/{},
+        /*knownDevices=*/{ 1u, 2u },
+        /*defaultDeviceId=*/1u,
+        /*pinnedProcesses=*/{ { 100u, 2u } }
+    );
+    ASSERT_EQ(result.size(), 1u);
+    EXPECT_EQ(result.at(2u), (std::set<uint32_t>{ 100u }));
+
+    // The pin moves (sound effects now play on device 1): so does the process.
+    result = tracker.resolve({ 100u }, {}, { 1u, 2u }, 1u, { { 100u, 1u } });
+    ASSERT_EQ(result.size(), 1u);
+    EXPECT_EQ(result.at(1u), (std::set<uint32_t>{ 100u }));
+}
+
+TEST(ProcessDeviceTrackerTest, PinnedProcessFollowsTheDevicesItActuallyUses)
+{
+    ProcessDeviceTracker<uint32_t, uint32_t> tracker;
+
+    // Playing on device 1 while pinned to device 2: it is on device 1.
+    auto result = tracker.resolve({ 100u }, { { 100u, { 1u } } }, { 1u, 2u }, 1u, { { 100u, 2u } });
+    ASSERT_EQ(result.size(), 1u);
+    EXPECT_EQ(result.at(1u), (std::set<uint32_t>{ 100u }));
+
+    // Idle again: back on its pinned device.
+    result = tracker.resolve({ 100u }, {}, { 1u, 2u }, 1u, { { 100u, 2u } });
+    ASSERT_EQ(result.size(), 1u);
+    EXPECT_EQ(result.at(2u), (std::set<uint32_t>{ 100u }));
+}
+
+TEST(ProcessDeviceTrackerTest, PinToAnUnknownDeviceIsIgnored)
+{
+    ProcessDeviceTracker<uint32_t, uint32_t> tracker;
+
+    const auto result = tracker.resolve({ 100u }, {}, { 1u }, 1u, { { 100u, 9u } });
+    EXPECT_TRUE(result.empty());
+}

@@ -1,10 +1,13 @@
 /* ==== Application Includes =============================================== */
 #include "MacOSAudioSession.h"
+#include "SystemSounds.h"
 #include <vmx/Log.h>
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
 #include <exception>
+#include <filesystem>
+#include <system_error>
 #include <string>
 
 /* ==== Operating System Includes ========================================== */
@@ -97,11 +100,37 @@ MacOSAudioSession::MacOSAudioSession(
         m_bundleId = *bundleId;
     }
 
-    std::string appPath;
-    const std::string name = resolveProcessName(m_pid, m_bundleId, appPath);
-    const std::string sessionName = name.empty() ? m_id : name;
-    updateName(sessionName);
-    updateIconPath(appPath);
+    std::string executablePath;
+    if (m_pid > 0)
+    {
+        char pathBuf[PROC_PIDPATHINFO_MAXSIZE] = { 0 };
+        const int len = proc_pidpath(m_pid, pathBuf, sizeof(pathBuf));
+        if (len > 0)
+        {
+            executablePath.assign(pathBuf, static_cast<size_t>(len));
+        }
+    }
+
+    std::string sessionName;
+    if (isMacOSSystemSoundsProcess(executablePath, m_bundleId))
+    {
+        // systemsoundserverd: alerts and UI sound effects. Name it as Windows does and give
+        // it the Sound settings icon, since the daemon has no name or icon users recognize.
+        updateSystemSounds(true);
+        sessionName = std::string(kSystemSoundsName);
+        updateName(sessionName);
+        std::error_code ec;
+        const bool bHasIcon = std::filesystem::exists(kMacOSSystemSoundsIconPath, ec);
+        updateIconPath(bHasIcon ? std::string(kMacOSSystemSoundsIconPath) : std::string());
+    }
+    else
+    {
+        std::string appPath;
+        const std::string name = resolveProcessName(m_pid, m_bundleId, appPath);
+        sessionName = name.empty() ? m_id : name;
+        updateName(sessionName);
+        updateIconPath(appPath);
+    }
 
     const uint32_t cachePid = m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u;
     const MacOSSessionSettings initialSettings = m_stateCache
