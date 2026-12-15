@@ -25,7 +25,9 @@ jobs:
 
       - name: Install Doxygen and Graphviz
         run: |
-          sudo apt-get update
+          # A third-party source in the image (packages.microsoft.com)
+          # sometimes fails; these come from Ubuntu's own archive.
+          sudo apt-get update || echo "::warning::apt-get update failed; installing from the cached package lists"
           sudo apt-get install -y --no-install-recommends doxygen graphviz
 
       - name: Prepare output directories

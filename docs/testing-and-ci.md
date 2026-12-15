@@ -266,6 +266,15 @@ Triggered on pushes to `main`, pull requests targeting `main`, and manual `workf
 - **`sanitizers` matrix (`asan`, `tsan` on `ubuntu-latest`)**:
   - Runs the full GoogleTest suite (including `ConcurrencyStressTest`) under ASan+UBSan and TSan
     using the repository's `CMakePresets.json` definitions.
+- A new push to a pull request cancels that pull request's older run; every push to `main` runs
+  in full.
+
+### Rerunning Jobs That Never Started (`.github/workflows/rerun-unacquired.yml`)
+When GitHub runs short of macOS arm64 runners it cancels a queued job after about 15 minutes
+("The job was not acquired by Runner of type hosted"). This workflow runs after a `CI` run that
+ends failed or cancelled and reruns it, at most twice, only if one of its jobs never got a runner;
+real failures and runs superseded by a newer push are left alone
+(`.github/scripts/rerun_unacquired.py`, which takes `--dry-run`).
 
 ### Hosted API & Internal Documentation (`.github/workflows/docs.yml`)
 Triggered on pushes to `main`, pull requests targeting `main`, and manual `workflow_dispatch`:

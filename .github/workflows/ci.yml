@@ -7,6 +7,13 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+# A new push to a pull request cancels that PR's older, superseded run, which
+# would otherwise hold one of the account's few macOS runners. Every push to
+# main runs in full (its group is the commit).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-and-test:
     strategy:
