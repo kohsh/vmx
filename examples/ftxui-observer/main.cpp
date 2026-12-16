@@ -3,6 +3,7 @@
 
 /* ==== VMX Includes ======================================================= */
 #include <vmx/VolumeMixer.h>
+#include <vmx/mock/MockVolumeMixer.h>
 
 /* ==== Standard Library Includes ========================================== */
 #include <chrono>
@@ -25,7 +26,10 @@ throwableMain
     CLI::App app{"VolumeMixer v1.0"};
     unsigned int peakSamplingPeriodMillis = 125;
 
+    bool bMock = false;
+
     app.add_option("-p,--peakSamplingPeriod", peakSamplingPeriodMillis, "Sampling period for peak meters in milliseconds; 0 indicates no sampling");
+    app.add_flag("-m,--mock", bMock, "Show vmx::mock::MockVolumeMixer instead of the system mixer (no audio hardware or permissions needed)");
 
     CLI11_PARSE(app, argc, argv);
 
@@ -47,7 +51,9 @@ throwableMain
     });
     vmx::logMessage(vmx::LogLevel::Info, "ftxui-observer", "Starting VolumeMixer observer");
 
-    auto mixer = vmx::createVolumeMixer();
+    std::unique_ptr<vmx::VolumeMixer> mixer = bMock
+        ? std::make_unique<vmx::mock::MockVolumeMixer>()
+        : vmx::createVolumeMixer();
     mixer->addObserver(obs, true);
     mixer->setPeakSamplingPeriod(std::chrono::milliseconds(peakSamplingPeriodMillis));
     screen.Loop(obs->getRenderer());

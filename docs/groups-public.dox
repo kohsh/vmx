@@ -7,3 +7,17 @@
  * the `vmx::core` CMake target. No OS-specific headers (`<windows.h>`, CoreAudio) are
  * exposed through the public interface.
  */
+
+/**
+ * @defgroup mock_api Mock and Fake Mixers
+ * @brief Mixers that need no audio hardware, installed under `<vmx/mock/*.h>`
+ *        and linked through the `vmx::mock` CMake target.
+ *
+ * - `vmx::mock::MockVolumeMixer`: a synthetic mixer with two devices and two
+ *   sessions whose peak meters animate, for running a program without audio
+ *   hardware or permissions (demos, previews, end-to-end tests).
+ * - `vmx::mock::FakeVolumeMixer`, `vmx::mock::FakeAudioDevice` and
+ *   `vmx::mock::FakeAudioSession`: deterministic fakes for unit tests. A test
+ *   builds the devices and sessions it needs, publishes changes with their
+ *   `emit*()` methods, and can make the backend refuse changes.
+ */

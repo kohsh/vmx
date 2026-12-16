@@ -26,9 +26,12 @@ add_executable(vmx_tests
     SessionStateCacheTest.cpp
     SystemSoundsTest.cpp
     ConcurrencyStressTest.cpp
+    MockVolumeMixerTest.cpp
+    FakeVolumeMixerTest.cpp
 )
 
 target_link_libraries(vmx_tests
+    PRIVATE vmx::mock # Before what it links, so Apple's ld sees vmx::core once.
     PRIVATE vmx::core
     PRIVATE GTest::gtest_main
     PRIVATE GTest::gmock

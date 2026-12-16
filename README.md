@@ -17,7 +17,8 @@ C++20 Volume Mixer Library for Windows and macOS.
 - **Per-application audio session control**: observe active audio sessions per device, read process metadata (name, icon path, PID), adjust per-session volume and mute, and sample peak levels
 - **Ordered, thread-safe observer & pull APIs**: FIFO notification delivery via a shared `NotificationDispatcher` alongside thread-safe synchronous getters (`getVolume()`, `isMuted()`, `getDevices()`, `getSessions()`, etc.)
 - **Diagnostic logging hook**: thread-safe `vmx::setLogHandler()` callback (`Debug`, `Info`, `Warning`, `Error`) for backend diagnostics, OS errors, and observer exceptions, with lock-free fast-path when unset
-- **Interactive terminal example**: cross-platform FTXUI mixer UI with a live diagnostic log panel in `examples/ftxui-observer`
+- **Mock and fake mixers** (`vmx::mock`): `MockVolumeMixer`, a synthetic mixer with animated peak meters for running without audio hardware or permissions, and deterministic `FakeVolumeMixer`, `FakeAudioDevice` and `FakeAudioSession` for unit tests
+- **Interactive terminal example**: cross-platform FTXUI mixer UI with a live diagnostic log panel in `examples/ftxui-observer` (`--mock` shows the mock mixer)
 
 ## Operating systems
 - **Windows** (WASAPI / Core Audio APIs)
@@ -92,12 +93,14 @@ include(FetchContent)
 FetchContent_Declare(
   vmx
   GIT_REPOSITORY https://github.com/kohsh/vmx.git
-  GIT_TAG        v0.3.0
+  GIT_TAG        v0.4.0
 )
 FetchContent_MakeAvailable(vmx)
 
 target_link_libraries(your_target PRIVATE vmx::core)
 ```
+
+Link `vmx::mock` as well for the mock and fake mixers (`<vmx/mock/*.h>`). List it before `vmx::core`, which it links, so Apple's linker sees `vmx::core` once.
 
 ### Installed CMake package (`find_package`)
 ```sh

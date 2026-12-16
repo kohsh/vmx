@@ -84,3 +84,5 @@ if(VMX_INSTALL)
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     )
 endif()
+
+add_subdirectory(mock)

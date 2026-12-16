@@ -15,7 +15,9 @@ INPUT                  = docs/mainpage-internal.md \
                          docs/groups-public.dox \
                          docs/groups-internal.dox \
                          include/vmx \
-                         src
+                         include/vmx/mock \
+                         src \
+                         src/mock
 USE_MDFILE_AS_MAINPAGE = docs/mainpage-internal.md
 STRIP_FROM_INC_PATH    = include src
 
