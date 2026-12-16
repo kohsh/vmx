@@ -24,6 +24,8 @@ public: /* Methods */
         std::function<void(std::function<void(void)>)> runOnUiThreadFunc
     );
     ftxui::Component getRenderer() { return m_renderer; }
+    /** @brief Shows @p peak, the session's latest level from the mixer (UI thread). */
+    void showPeak(float peak);
 
 public: /* Virtual Methods */
     virtual ~FTXUIAudioSessionObserver();
@@ -32,7 +34,7 @@ public: /* Virtual Methods */
     virtual void onStateChange(vmx::AudioSession::State state) override;
     virtual void onVolumeChange(float volume) override;
     virtual void onMuteChange(bool bMuted) override;
-    virtual void onPeakSample(float peak) override;
+
     virtual void onControlCapabilityChange(vmx::AudioSession::ControlCapability capability) override;
 
 private:

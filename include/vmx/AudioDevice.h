@@ -21,6 +21,11 @@ namespace vmx
 
 class NotificationDispatcher;
 
+namespace detail
+{
+class PeakSink;
+} // namespace detail
+
 /* ==== Classes ============================================================ */
 
 /**
@@ -75,9 +80,6 @@ public: /* Classes */
 
         /** @brief Invoked when the device's master mute state changes. */
         virtual void onMuteChange(bool bMuted) = 0;
-
-        /** @brief Invoked when a new normalized peak amplitude sample in [0.0, 1.0] is recorded. */
-        virtual void onPeakSample(float peak) = 0;
 
         /**
          * @brief Invoked when an AudioSession attaches to this device.
@@ -182,7 +184,12 @@ protected: /* Methods */
     void updateVolume(float volume);
     /** @brief Updates the cached mute state and notifies observers if changed. */
     void updateMute(bool bMuted);
-    /** @brief Updates the cached peak sample (with epsilon suppression) and notifies observers if changed. */
+    /**
+     * @brief Records a new peak sample and passes it to the owning mixer.
+     *
+     * The mixer delivers peaks to its observers at each one's own PeakRate
+     * (see VolumeMixer::Observer::onPeakSample()); getPeak() returns the latest.
+     */
     void updatePeakSample(float peak);
     /** @brief Registers @p pAudioSession under @p audioSessionId and notifies observers. */
     void addSession(const std::string &audioSessionId, std::shared_ptr<AudioSession> pAudioSession);
@@ -190,8 +197,12 @@ protected: /* Methods */
     void removeSession(const std::string &audioSessionId);
     /** @} */
 
+private: /* Friends */
+    friend class VolumeMixer;
+
 private: /* Members */
     std::shared_ptr<NotificationDispatcher> m_dispatcher;
+    std::shared_ptr<detail::PeakSink> m_pPeakSink;
     mutable std::recursive_mutex m_mutex;
     std::string m_name = "";
     std::string m_iconPath = "";

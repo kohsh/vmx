@@ -15,6 +15,8 @@ C++20 Volume Mixer Library for Windows and macOS.
 - **Platform-agnostic C++20 API** behind `vmx::createVolumeMixer()` without leaking OS headers (`<windows.h>`, CoreAudio) to consumers
 - **Audio device discovery & control**: enumerate output devices, detect default device changes, adjust master volume and mute, and monitor peak levels
 - **Per-application audio session control**: observe active audio sessions per device, read process metadata (name, icon path, PID), adjust per-session volume and mute, and sample peak levels
+- **Peak rates per observer**: each mixer observer asks for its own peak rate (`vmx::PeakRate`, 2.5 to 40 per second); the mixer samples at the fastest one and stops when no observer wants peaks
+- **Volume memory** (opt-in): remember each app's volume in a file and restore it when the app plays again (`vmx::VolumeMixerOptions::volumeMemoryFile`)
 - **Ordered, thread-safe observer & pull APIs**: FIFO notification delivery via a shared `NotificationDispatcher` alongside thread-safe synchronous getters (`getVolume()`, `isMuted()`, `getDevices()`, `getSessions()`, etc.)
 - **Diagnostic logging hook**: thread-safe `vmx::setLogHandler()` callback (`Debug`, `Info`, `Warning`, `Error`) for backend diagnostics, OS errors, and observer exceptions, with lock-free fast-path when unset
 - **Mock and fake mixers** (`vmx::mock`): `MockVolumeMixer`, a synthetic mixer with animated peak meters for running without audio hardware or permissions, and deterministic `FakeVolumeMixer`, `FakeAudioDevice` and `FakeAudioSession` for unit tests
@@ -62,8 +64,10 @@ vmx::setLogHandler([](vmx::LogLevel level, const std::string &component, const s
     std::cerr << "[" << component << "] " << message << "\n";
 });
 
-auto mixer = vmx::createVolumeMixer();
-mixer->setPeakSamplingPeriod(std::chrono::milliseconds(100));
+// Optional: remember each app's volume across runs (acted on by macOS; Windows does this itself)
+vmx::VolumeMixerOptions options;
+options.volumeMemoryFile = "app-volumes.txt";
+auto mixer = vmx::createVolumeMixer(options);
 
 // Pull current devices and sessions synchronously
 for (const auto &[deviceId, weakDevice] : mixer->getDevices())
@@ -81,7 +85,7 @@ for (const auto &[deviceId, weakDevice] : mixer->getDevices())
 
 `changeVolume()` and `changeMute()` on both `AudioDevice` and `AudioSession` return `bool` (`false` on OS failure or unsupported control) and emit diagnostics via `vmx::setLogHandler()` rather than throwing. All public headers include Doxygen API documentation.
 
-For reactive updates, implement `vmx::VolumeMixer::Observer`, `vmx::AudioDevice::Observer`, and `vmx::AudioSession::Observer`, and register them with `addObserver(observer, /*bNotifyNow=*/true)`. See [`examples/ftxui-observer`](examples/ftxui-observer) for a complete interactive example.
+For reactive updates, implement `vmx::VolumeMixer::Observer`, `vmx::AudioDevice::Observer`, and `vmx::AudioSession::Observer`, and register them with `addObserver(observer, /*bNotifyNow=*/true)`. Peak levels reach `VolumeMixer::Observer::onPeakSample(deviceId, sessionId, peak)` at the rate the observer registered with, such as `mixer->addObserver(observer, true, vmx::PeakRate::Hz10)`; the mixer samples at the fastest rate any live observer wants, and each observer gets the loudest level of each of its own periods. See [`examples/ftxui-observer`](examples/ftxui-observer) for a complete interactive example.
 
 ## How to use in your project
 
@@ -93,7 +97,7 @@ include(FetchContent)
 FetchContent_Declare(
   vmx
   GIT_REPOSITORY https://github.com/kohsh/vmx.git
-  GIT_TAG        v0.4.0
+  GIT_TAG        v0.5.0
 )
 FetchContent_MakeAvailable(vmx)
 

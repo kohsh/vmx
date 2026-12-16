@@ -7,10 +7,18 @@ endif()
 add_library(vmx_core
     AudioDevice.cpp
     AudioSession.cpp
+    AppVolumeKey.h
+    AppVolumeStore.cpp
+    AppVolumeStore.h
     Log.cpp
     NotificationDispatcher.cpp
     NotificationDispatcher.h
     ObserverUtils.h
+    PeakRouter.cpp
+    PeakRouter.h
+    PeakSink.h
+    VolumeMemory.cpp
+    VolumeMemory.h
     VolumeMixer.cpp
     AudioDsp.h
     PeriodicWorkThread.h
@@ -20,7 +28,9 @@ add_library(vmx_core
     ${include_dir}/vmx/AudioDevice.h
     ${include_dir}/vmx/AudioSession.h
     ${include_dir}/vmx/Log.h
+    ${include_dir}/vmx/PeakRate.h
     ${include_dir}/vmx/VolumeMixer.h
+    ${include_dir}/vmx/VolumeMixerOptions.h
     $<$<PLATFORM_ID:Windows>:
        WindowsAudioDevice.cpp
        WindowsAudioDevice.h

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 
 namespace vmx
@@ -49,6 +50,17 @@ public:
      */
     SessionSettings lookup(uint32_t pid, const std::string &appKey) const
     {
+        return find(pid, appKey).value_or(SessionSettings{});
+    }
+
+    /**
+     * @brief Like lookup(), but empty when neither key is present.
+     *
+     * @param pid    Process identifier (ignored when 0).
+     * @param appKey Stable application identifier used as a fallback key.
+     */
+    std::optional<SessionSettings> find(uint32_t pid, const std::string &appKey) const
+    {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (pid > 0)
         {
@@ -66,7 +78,7 @@ public:
                 return it->second;
             }
         }
-        return {};
+        return std::nullopt;
     }
 
     /**

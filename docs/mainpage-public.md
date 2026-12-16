@@ -47,7 +47,7 @@ digraph PublicApiModel {
     edge [fontname="Helvetica,Arial,sans-serif", fontsize=9, color="#4b5563"];
 
     app     [label="Your Application\nCalls vmx::createVolumeMixer()\nOwns unique_ptr<VolumeMixer>", fillcolor="#f8fafc", color="#334155", fontcolor="#0f172a"];
-    mixer   [label="vmx::VolumeMixer\ngetDevices() -> map<id, weak_ptr>\nsetPeakSamplingPeriod(ms)\naddObserver() / removeObserver()", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
+    mixer   [label="vmx::VolumeMixer\ngetDevices() -> map<id, weak_ptr>\naddObserver(obs, notifyNow, PeakRate)\nsetPeakRate() / removeObserver()", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
     device  [label="vmx::AudioDevice\ngetName() / isDefault() / getState()\ngetVolume() / isMuted() / getPeak()\nchangeVolume() / changeMute()\ngetSessions() -> map<id, weak_ptr>", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
     session [label="vmx::AudioSession\ngetName() / getProcessId() / getState()\ngetVolume() / isMuted() / getPeak()\ngetControlCapability() / canControlVolume()\nchangeVolume() / changeMute()", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
     obs     [label="User Observers\nVolumeMixer::Observer\nAudioDevice::Observer\nAudioSession::Observer\n(Held via weak_ptr; FIFO async)", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
@@ -71,7 +71,9 @@ Include `<vmx/VolumeMixer.h>` to pull in the complete public API:
 
 | Header | Primary Types & Functions | Responsibility |
 | :--- | :--- | :--- |
-| `<vmx/VolumeMixer.h>` | `vmx::VolumeMixer`, `vmx::VolumeMixer::Observer`, `vmx::createVolumeMixer()` | Entry point, device discovery, peak polling cadence |
+| `<vmx/VolumeMixer.h>` | `vmx::VolumeMixer`, `vmx::VolumeMixer::Observer`, `vmx::createVolumeMixer()` | Entry point, device discovery, peak levels at each observer's rate |
+| `<vmx/VolumeMixerOptions.h>` | `vmx::VolumeMixerOptions` | Opt-in behaviours for `createVolumeMixer()`, such as volume memory |
+| `<vmx/PeakRate.h>` | `vmx::PeakRate`, `vmx::peakPeriod()`, `vmx::nearestPeakRate()` | The peak rates an observer can ask for |
 | `<vmx/AudioDevice.h>` | `vmx::AudioDevice`, `vmx::AudioDevice::State`, `vmx::AudioDevice::Observer` | Output endpoint state, master volume/mute, attached sessions |
 | `<vmx/AudioSession.h>` | `vmx::AudioSession`, `vmx::AudioSession::State`, `vmx::AudioSession::ControlCapability`, `vmx::AudioSession::Observer` | Per-application stream metadata, volume/mute, peak metering, permission capability |
 | `<vmx/Log.h>` | `vmx::LogLevel`, `vmx::LogHandler`, `vmx::setLogHandler()`, `vmx::logMessage()` | Thread-safe process-wide diagnostic logging hook |
@@ -81,7 +83,7 @@ The `vmx::mock` target adds mixers that need no audio hardware (see @ref mock_ap
 | Header | Primary Types | Responsibility |
 | :--- | :--- | :--- |
 | `<vmx/mock/MockVolumeMixer.h>` | `vmx::mock::MockVolumeMixer` | Synthetic mixer with two devices and two sessions and animated peak meters, for demos, previews and end-to-end tests |
-| `<vmx/mock/FakeVolumeMixer.h>` | `vmx::mock::FakeVolumeMixer` | Deterministic mixer for unit tests; records the peak sampling period it is given |
+| `<vmx/mock/FakeVolumeMixer.h>` | `vmx::mock::FakeVolumeMixer` | Deterministic mixer for unit tests; records the peak sampling period its observers' rates call for |
 | `<vmx/mock/FakeAudioDevice.h>` | `vmx::mock::FakeAudioDevice` | Deterministic device: `emit*()` publishes changes, `addFakeSession()` adds sessions, the backend can refuse changes |
 | `<vmx/mock/FakeAudioSession.h>` | `vmx::mock::FakeAudioSession` | Deterministic session: `emit*()` publishes changes, the backend can refuse changes |
 
@@ -103,8 +105,10 @@ int main()
         std::cerr << "[" << component << "] " << message << "\n";
     });
 
-    auto mixer = vmx::createVolumeMixer();
-    mixer->setPeakSamplingPeriod(std::chrono::milliseconds(100));
+    // Optional: remember each app's volume across runs (macOS; Windows does this itself)
+    vmx::VolumeMixerOptions options;
+    options.volumeMemoryFile = "app-volumes.txt";
+    auto mixer = vmx::createVolumeMixer(options);
 
     // Pull current devices and sessions synchronously
     for (const auto &[deviceId, weakDevice] : mixer->getDevices())
@@ -124,6 +128,15 @@ int main()
 For reactive updates, implement `vmx::VolumeMixer::Observer`, `vmx::AudioDevice::Observer`, and
 `vmx::AudioSession::Observer`, and register them with `addObserver(observer, /*bNotifyNow=*/true)`.
 
+Peak levels go to `vmx::VolumeMixer::Observer::onPeakSample(deviceId, sessionId, peak)` (an empty
+`sessionId` is the device's own level), at the rate the observer registered with:
+`mixer->addObserver(observer, true, vmx::PeakRate::Hz10)`, changed later with `setPeakRate()`. The
+rates are 25 ms &times; 2<sup>n</sup> (40, 20, 10, 5 and 2.5 per second), so each divides the faster
+ones. The mixer samples at the fastest rate any live observer wants and stops when none does; an
+observer that is removed or destroyed drops out. Each observer receives the loudest level of each
+of its own periods, and only when it changed. `vmx::nearestPeakRate()` maps a period in
+milliseconds to the nearest rate.
+
 ---
 
 ## Thread Safety, Ownership, and Error Handling
@@ -134,6 +147,8 @@ For reactive updates, implement `vmx::VolumeMixer::Observer`, `vmx::AudioDevice:
 - **Weak ownership**: Observers, devices returned by `VolumeMixer::getDevices()`, and sessions
   returned by `AudioDevice::getSessions()` are exposed as `std::weak_ptr`. Always `lock()` before
   use and handle expiration gracefully.
+- **One mixer per process**: each mixer watches the whole system (and on macOS taps every app), so
+  make one and share it, for example through a `std::shared_ptr`.
 - **Error reporting**: `vmx::createVolumeMixer()` throws `std::runtime_error` on unsupported
   platforms or unrecoverable initialization errors. Runtime control methods (`changeVolume()`,
   `changeMute()`) return `bool` (`false` on failure or unsupported control) and emit diagnostics
@@ -155,7 +170,7 @@ include(FetchContent)
 FetchContent_Declare(
   vmx
   GIT_REPOSITORY https://github.com/kohsh/vmx.git
-  GIT_TAG        v0.4.0
+  GIT_TAG        v0.5.0
 )
 FetchContent_MakeAvailable(vmx)
 

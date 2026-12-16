@@ -24,56 +24,28 @@ using vmx::mock::MockVolumeMixer;
 
 /* ==== Internal Types ====================================================== */
 
-/** @brief Device observer that only counts peak samples. */
-class PeakCounter final : public vmx::AudioDevice::Observer
+/** @brief Mixer observer that only counts peak samples. */
+class PeakCounter final : public vmx::VolumeMixer::Observer
 {
   public:
-    void onNameChange(
-        std::string /*name*/
+    void onAudioDeviceAdded(
+        const std::string & /*audioDeviceId*/,
+        std::weak_ptr<vmx::AudioDevice> /*pAudioDevice*/
     ) override
     {
     }
-    void onIconPathChange(
-        std::string /*iconPath*/
-    ) override
-    {
-    }
-    void onStateChange(
-        vmx::AudioDevice::State /*state*/
-    ) override
-    {
-    }
-    void onDefaultChange(
-        bool /*bIsDefaultDevice*/
-    ) override
-    {
-    }
-    void onVolumeChange(
-        float /*volume*/
-    ) override
-    {
-    }
-    void onMuteChange(
-        bool /*bMuted*/
+    void onAudioDeviceRemoved(
+        const std::string & /*audioDeviceId*/
     ) override
     {
     }
     void onPeakSample(
+        const std::string & /*audioDeviceId*/,
+        const std::string & /*audioSessionId*/,
         float /*peak*/
     ) override
     {
         m_count.fetch_add(1, std::memory_order_relaxed);
-    }
-    void onAudioSessionAdded(
-        const std::string & /*audioSessionId*/,
-        std::weak_ptr<vmx::AudioSession> /*pAudioSession*/
-    ) override
-    {
-    }
-    void onAudioSessionRemoved(
-        const std::string & /*audioSessionId*/
-    ) override
-    {
     }
 
     [[nodiscard]] int count() const
@@ -160,15 +132,13 @@ TEST(
 )
 {
     MockVolumeMixer mixer;
-    const auto      pSpeakers = lockDevice(mixer, "mock-speakers");
-    ASSERT_NE(pSpeakers, nullptr);
-    const auto pCounter = std::make_shared<PeakCounter>();
-    pSpeakers->addObserver(pCounter, false);
+    const auto      pCounter = std::make_shared<PeakCounter>();
+    mixer.addObserver(pCounter, false);
 
     std::this_thread::sleep_for(60ms);
     EXPECT_EQ(pCounter->count(), 0) << "no peaks before sampling starts";
 
-    mixer.setPeakSamplingPeriod(5ms);
+    mixer.setPeakRate(pCounter, vmx::PeakRate::Hz40);
     const auto deadline = std::chrono::steady_clock::now() + 2s;
     while ((pCounter->count() < 3) &&
            (std::chrono::steady_clock::now() < deadline))
@@ -177,10 +147,10 @@ TEST(
     }
     EXPECT_GE(pCounter->count(), 3);
 
-    mixer.setPeakSamplingPeriod(0ms);
+    mixer.setPeakRate(pCounter, vmx::PeakRate::Off);
     std::this_thread::sleep_for(30ms); // let an in-flight sample land
     const int stopped = pCounter->count();
     std::this_thread::sleep_for(60ms);
     EXPECT_EQ(pCounter->count(), stopped) << "peaks continued after period 0";
-    pSpeakers->removeObserver(pCounter);
+    mixer.removeObserver(pCounter);
 }

@@ -3,8 +3,11 @@
 #include <vmx/Log.h>
 #include "NotificationDispatcher.h"
 #include "ObserverUtils.h"
+#include "PeakRouter.h"
+#include "PeakSink.h"
 
 /* ==== Standard Library Includes ========================================== */
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -17,17 +20,32 @@ namespace vmx
 
 /* ==== VolumeMixer Methods ================================================ */
 VolumeMixer::VolumeMixer()
-  : m_dispatcher(NotificationDispatcher::acquire())
+  : m_dispatcher(NotificationDispatcher::acquire()),
+    m_pPeakRouter(std::make_shared<detail::PeakRouter>(m_dispatcher))
 {
+    m_pPeakRouter->attach([this](std::chrono::milliseconds period) { setPeakSamplingPeriod(period); });
 }
 
-VolumeMixer::~VolumeMixer() = default;
+VolumeMixer::~VolumeMixer()
+{
+    m_pPeakRouter->detach();
+    std::map<std::string, std::shared_ptr<AudioDevice>> devices;
+    {
+        LOCK_GUARD(m_mutex);
+        devices = m_audioDevices;
+    }
+    for (const auto &entry : devices)
+    {
+        entry.second->m_pPeakSink->clear();
+    }
+}
 
 void
 VolumeMixer::addObserver
 (
     std::shared_ptr<VolumeMixer::Observer> pObserver,
-    bool bNotifyNow
+    bool bNotifyNow,
+    PeakRate peakRate
 )
 {
     if (!pObserver)
@@ -35,6 +53,8 @@ VolumeMixer::addObserver
         logMessage(LogLevel::Info, "VolumeMixer", "Ignoring null observer registration");
         return;
     }
+
+    m_pPeakRouter->setRate(pObserver, peakRate);
 
     LOCK_GUARD(m_mutex);
     detail::addUniqueObserver(m_observers, pObserver);
@@ -70,8 +90,42 @@ VolumeMixer::removeObserver
     std::shared_ptr<VolumeMixer::Observer> pObserver
 )
 {
-    LOCK_GUARD(m_mutex);
-    detail::eraseObserver(m_observers, pObserver);
+    {
+        LOCK_GUARD(m_mutex);
+        detail::eraseObserver(m_observers, pObserver);
+    }
+    m_pPeakRouter->remove(pObserver);
+}
+
+void
+VolumeMixer::setPeakRate
+(
+    const std::shared_ptr<VolumeMixer::Observer> &pObserver,
+    PeakRate peakRate
+)
+{
+    if (!pObserver)
+    {
+        return;
+    }
+    bool bRegistered = false;
+    {
+        LOCK_GUARD(m_mutex);
+        bRegistered = std::any_of(m_observers.begin(), m_observers.end(),
+            [&pObserver](const std::weak_ptr<Observer> &w) { return w.lock() == pObserver; });
+    }
+    if (!bRegistered)
+    {
+        logMessage(LogLevel::Info, "VolumeMixer", "Ignoring a peak rate for an observer that is not registered");
+        return;
+    }
+    m_pPeakRouter->setRate(pObserver, peakRate);
+}
+
+PeakRate
+VolumeMixer::activePeakRate() const
+{
+    return m_pPeakRouter->activeRate();
 }
 
 std::map<std::string, std::weak_ptr<AudioDevice>>
@@ -93,9 +147,26 @@ VolumeMixer::addDevice
     std::shared_ptr<AudioDevice> pAudioDevice
 )
 {
+    if (pAudioDevice)
+    {
+        pAudioDevice->m_pPeakSink->set(
+            [router = m_pPeakRouter, audioDeviceId](const std::string &sessionId, float peak) {
+                router->onPeak(audioDeviceId, sessionId, peak);
+            },
+            [router = m_pPeakRouter, audioDeviceId](const std::string &sessionId) {
+                router->onSessionRemoved(audioDeviceId, sessionId);
+            }
+        );
+    }
+
     LOCK_GUARD(m_mutex);
     std::weak_ptr<AudioDevice> weakDevice = pAudioDevice;
-    m_audioDevices[audioDeviceId] = std::move(pAudioDevice);
+    auto &slot = m_audioDevices[audioDeviceId];
+    if (slot && slot != pAudioDevice)
+    {
+        slot->m_pPeakSink->clear();
+    }
+    slot = std::move(pAudioDevice);
     detail::dispatchToObservers(
         m_dispatcher,
         detail::snapshotAndPrune(m_observers),
@@ -111,8 +182,23 @@ VolumeMixer::removeDevice
     const std::string &audioDeviceId
 )
 {
+    std::shared_ptr<AudioDevice> pRemoved;
+    {
+        LOCK_GUARD(m_mutex);
+        auto it = m_audioDevices.find(audioDeviceId);
+        if (it != m_audioDevices.end())
+        {
+            pRemoved = std::move(it->second);
+            m_audioDevices.erase(it);
+        }
+    }
+    if (pRemoved)
+    {
+        pRemoved->m_pPeakSink->clear();
+        m_pPeakRouter->onDeviceRemoved(audioDeviceId);
+    }
+
     LOCK_GUARD(m_mutex);
-    m_audioDevices.erase(audioDeviceId);
     detail::dispatchToObservers(
         m_dispatcher,
         detail::snapshotAndPrune(m_observers),
@@ -124,7 +210,7 @@ VolumeMixer::removeDevice
 
 #if !defined(_WIN32) && !defined(__APPLE__)
 std::unique_ptr<VolumeMixer>
-createVolumeMixer()
+createVolumeMixer(const VolumeMixerOptions & /*options*/)
 {
     logMessage(LogLevel::Info, "VolumeMixer", "vmx::createVolumeMixer() is not implemented for this platform");
     throw std::runtime_error("vmx::createVolumeMixer() is not implemented for this platform");

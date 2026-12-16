@@ -25,8 +25,11 @@ namespace vmx
 {
 
 /* ==== MacOSVolumeMixer Class ============================================= */
-MacOSVolumeMixer::MacOSVolumeMixer()
+MacOSVolumeMixer::MacOSVolumeMixer(const VolumeMixerOptions &options)
   : m_sessionStateCache(std::make_shared<MacOSSessionStateCache>()),
+    m_pVolumeMemory(options.volumeMemoryFile.empty()
+        ? nullptr
+        : std::make_shared<VolumeMemory>(options.volumeMemoryFile)),
     m_peakSamplingThread([this]() { peakSample(); }, std::chrono::milliseconds(0))
 {
     // Instruct CoreAudio HAL to deliver property notifications on its own
@@ -316,7 +319,7 @@ MacOSVolumeMixer::refreshDevices()
     {
         createdDevices.emplace_back(
             deviceId,
-            std::make_shared<MacOSAudioDevice>(deviceId, deviceId == defaultDeviceId, m_sessionStateCache)
+            std::make_shared<MacOSAudioDevice>(deviceId, deviceId == defaultDeviceId, m_sessionStateCache, m_pVolumeMemory)
         );
     }
 
@@ -600,11 +603,17 @@ MacOSVolumeMixer::onProcessPropertyChanged(
     refreshProcesses();
 }
 
+std::string
+MacOSVolumeMixer::volumeMemoryError() const
+{
+    return m_pVolumeMemory ? m_pVolumeMemory->lastError() : std::string();
+}
+
 /* ==== Factory Functions ================================================== */
 std::unique_ptr<VolumeMixer>
-createVolumeMixer()
+createVolumeMixer(const VolumeMixerOptions &options)
 {
-    return std::make_unique<MacOSVolumeMixer>();
+    return std::make_unique<MacOSVolumeMixer>(options);
 }
 
 } // namespace vmx

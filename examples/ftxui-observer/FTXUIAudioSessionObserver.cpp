@@ -152,7 +152,7 @@ FTXUIAudioSessionObserver::onMuteChange
 }
 
 void
-FTXUIAudioSessionObserver::onPeakSample
+FTXUIAudioSessionObserver::showPeak
 (
     float peak
 )

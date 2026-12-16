@@ -3,6 +3,7 @@
 #include <vmx/Log.h>
 #include "NotificationDispatcher.h"
 #include "ObserverUtils.h"
+#include "PeakSink.h"
 
 /* ==== Standard Library Includes ========================================== */
 #include <utility>
@@ -15,7 +16,8 @@ namespace vmx
 
 /* ==== AudioSession Methods =============================================== */
 AudioSession::AudioSession()
-  : m_dispatcher(NotificationDispatcher::acquire())
+  : m_dispatcher(NotificationDispatcher::acquire()),
+    m_pPeakSink(std::make_shared<detail::PeakSink>())
 {
 }
 
@@ -45,7 +47,6 @@ AudioSession::addObserver
         State state = m_state;
         float volume = m_volume;
         bool bMuted = m_bMuted;
-        float peak = m_peak;
         ControlCapability capability = m_controlCapability;
 
         m_dispatcher->enqueue(
@@ -55,7 +56,6 @@ AudioSession::addObserver
              state,
              volume,
              bMuted,
-             peak,
              capability]()
             {
                 if (auto obs = weakObs.lock())
@@ -65,7 +65,6 @@ AudioSession::addObserver
                     obs->onStateChange(state);
                     obs->onVolumeChange(volume);
                     obs->onMuteChange(bMuted);
-                    obs->onPeakSample(peak);
                     obs->onControlCapabilityChange(capability);
                 }
             }
@@ -193,15 +192,11 @@ AudioSession::updateMute(bool bMuted)
 void
 AudioSession::updatePeakSample(float peak)
 {
-    detail::updateFieldAndNotify(
-        m_mutex,
-        m_peak,
-        peak,
-        [](float a, float b) { return detail::floatNearlyEqual(a, b); },
-        m_dispatcher,
-        m_observers,
-        &Observer::onPeakSample
-    );
+    {
+        LOCK_GUARD(m_mutex);
+        m_peak = peak;
+    }
+    m_pPeakSink->emit(std::string(), peak);
 }
 
 void

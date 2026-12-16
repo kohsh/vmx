@@ -62,20 +62,16 @@ TEST(AudioDeviceTest, ObserverReceivesInitialSnapshotAndSessionLifecycle)
     EXPECT_TRUE(device->getSessions().empty());
 }
 
-TEST(AudioDeviceTest, FloatEpsilonSuppressesDeviceVolumeAndPeakJitter)
+TEST(AudioDeviceTest, FloatEpsilonSuppressesDeviceVolumeJitter)
 {
     auto device = std::make_shared<FakeAudioDevice>();
     device->changeVolume(0.5f);
-    device->setPeak(0.1f);
 
     auto obs = std::make_shared<NiceMock<MockDeviceObserver>>();
     EXPECT_CALL(*obs, onVolumeChange(FloatNear(0.6f, 1e-6f))).Times(1);
-    EXPECT_CALL(*obs, onPeakSample(FloatNear(0.0f, 1e-6f))).Times(1);
 
     device->addObserver(obs, false);
     device->changeVolume(0.50005f); // suppressed
     device->changeVolume(0.6f);     // delivered
-    device->setPeak(0.10005f);      // suppressed
-    device->setPeak(0.0f);          // delivered
     flushDispatcher();
 }

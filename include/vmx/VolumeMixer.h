@@ -10,6 +10,8 @@
 #include <vmx/AudioDevice.h>
 #include <vmx/AudioSession.h>
 #include <vmx/Log.h>
+#include <vmx/PeakRate.h>
+#include <vmx/VolumeMixerOptions.h>
 
 /* ==== Standard Library Includes ========================================== */
 #include <chrono>
@@ -23,6 +25,11 @@ namespace vmx
 {
 
 class NotificationDispatcher;
+
+namespace detail
+{
+class PeakRouter;
+} // namespace detail
 
 /* ==== Classes ============================================================ */
 
@@ -38,9 +45,12 @@ class VolumeMixer
 {
 public: /* Classes */
     /**
-     * @brief Listener interface for AudioDevice arrival and removal events.
+     * @brief Listener interface for AudioDevice arrival and removal events, and for peak levels.
      *
-     * Observers are held via std::weak_ptr.
+     * Observers are held via std::weak_ptr. An observer that wants peaks says
+     * how often when it registers (`addObserver(..., rate)`) or later
+     * (`setPeakRate()`); its request lasts exactly as long as its
+     * registration.
      */
     class Observer
     {
@@ -59,6 +69,24 @@ public: /* Classes */
          * @param audioDeviceId Identifier of the removed device.
          */
         virtual void onAudioDeviceRemoved(const std::string &audioDeviceId) = 0;
+
+        /**
+         * @brief Invoked at this observer's own PeakRate with the loudest level of its period.
+         *
+         * Called once per period for each device and session whose level changed
+         * since the last call. The default does nothing, for observers that want no
+         * peaks.
+         *
+         * @param audioDeviceId  The device.
+         * @param audioSessionId The session, or empty for the device's own level.
+         * @param peak           The loudest sample of the period, in [0.0, 1.0].
+         */
+        virtual void onPeakSample(const std::string &audioDeviceId, const std::string &audioSessionId, float peak)
+        {
+            (void)audioDeviceId;
+            (void)audioSessionId;
+            (void)peak;
+        }
     };
 
 public: /* Methods */
@@ -66,21 +94,40 @@ public: /* Methods */
     VolumeMixer();
 
     /**
-     * @brief Registers an observer to receive device discovery and removal notifications.
+     * @brief Registers an observer to receive device discovery and removal notifications, and peaks.
      *
-     * Duplicate registrations of the same observer instance are ignored.
+     * Duplicate registrations of the same observer instance are ignored, except
+     * that @p peakRate replaces the one it had.
+     *
+     * The mixer samples peaks at the fastest rate any live observer wants and
+     * stops sampling when none wants any. Each observer still receives peaks
+     * at its own rate (see Observer::onPeakSample()).
      *
      * @param pObserver  Shared pointer to the observer (stored internally as std::weak_ptr).
      * @param bNotifyNow When true, enqueues onAudioDeviceAdded() for all currently known
      *                   devices onto the NotificationDispatcher before subsequent updates.
+     * @param peakRate   How often the observer wants peaks; PeakRate::Off (the default) for none.
      */
-    void addObserver(std::shared_ptr<Observer> pObserver, bool bNotifyNow);
+    void addObserver(std::shared_ptr<Observer> pObserver, bool bNotifyNow, PeakRate peakRate = PeakRate::Off);
 
     /**
-     * @brief Unregisters a previously added observer.
+     * @brief Changes how often a registered observer wants peaks.
+     *
+     * Ignored for an observer that is not registered.
+     *
+     * @param pObserver The registered observer.
+     * @param peakRate  Its new rate; PeakRate::Off for none.
+     */
+    void setPeakRate(const std::shared_ptr<Observer> &pObserver, PeakRate peakRate);
+
+    /**
+     * @brief Unregisters a previously added observer, withdrawing its peak rate.
      * @param pObserver Observer instance to remove.
      */
     void removeObserver(std::shared_ptr<Observer> pObserver);
+
+    /** @brief The rate the mixer currently samples peaks at: the fastest any live observer wants. */
+    PeakRate activePeakRate() const;
 
     /**
      * @brief Returns a snapshot map of currently known audio output devices keyed by device ID.
@@ -90,15 +137,29 @@ public: /* Methods */
     std::map<std::string, std::weak_ptr<AudioDevice>> getDevices() const;
 
 public: /* Virtual Methods */
-    /** @brief Virtual destructor. */
+    /**
+     * @brief Virtual destructor.
+     *
+     * A backend must stop its peak sampling in its own destructor, before this one runs.
+     */
     virtual ~VolumeMixer();
 
     /**
-     * @brief Configures the polling interval for device and session peak metering.
+     * @brief The last problem reading or writing VolumeMixerOptions::volumeMemoryFile, or empty.
      *
-     * Pass std::chrono::milliseconds(0) to pause peak sampling (the default on construction).
+     * Always empty where volume memory is off or the platform does not act on it.
+     */
+    virtual std::string volumeMemoryError() const { return {}; }
+
+protected: /* Virtual Methods */
+    /**
+     * @brief Backend hook: sample device and session peaks every @p period.
      *
-     * @param period Interval between peak meter samples, or 0ms to disable sampling.
+     * Called by the mixer whenever the fastest rate its observers want changes;
+     * 0 ms stops sampling (the state on construction). Not for consumers: they
+     * ask for a PeakRate through addObserver() or setPeakRate().
+     *
+     * @param period Interval between peak samples, or 0 ms to stop sampling.
      */
     virtual void setPeakSamplingPeriod(std::chrono::milliseconds period) = 0;
 
@@ -119,6 +180,7 @@ private: /* Members */
     mutable std::mutex m_mutex;
     std::vector<std::weak_ptr<Observer>> m_observers;
     std::map<std::string /*audioDeviceId*/, std::shared_ptr<AudioDevice>> m_audioDevices;
+    std::shared_ptr<detail::PeakRouter> m_pPeakRouter;
 };
 
 /* ==== Factory Functions ================================================== */
@@ -127,11 +189,14 @@ private: /* Members */
  * @brief Creates a VolumeMixer implementation for the current operating system.
  * @ingroup public_api
  *
- * Supported platforms: Windows (WASAPI) and macOS (CoreAudio).
+ * Supported platforms: Windows (WASAPI) and macOS (CoreAudio). A process
+ * should make one mixer and share it (a `std::shared_ptr` will do): each
+ * mixer watches the whole system, and on macOS each taps every app's audio.
  *
+ * @param options Opt-in behaviours, such as volume memory; see VolumeMixerOptions.
  * @throws std::runtime_error On unsupported platforms or unrecoverable OS initialization errors.
  * @return Owning pointer to the platform VolumeMixer instance.
  */
-std::unique_ptr<VolumeMixer> createVolumeMixer();
+std::unique_ptr<VolumeMixer> createVolumeMixer(const VolumeMixerOptions &options = {});
 
 } // namespace vmx

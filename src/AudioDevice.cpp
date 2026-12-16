@@ -3,6 +3,7 @@
 #include <vmx/Log.h>
 #include "NotificationDispatcher.h"
 #include "ObserverUtils.h"
+#include "PeakSink.h"
 
 /* ==== Standard Library Includes ========================================== */
 #include <utility>
@@ -16,7 +17,8 @@ namespace vmx
 
 /* ==== AudioDevice Methods ================================================ */
 AudioDevice::AudioDevice()
-  : m_dispatcher(NotificationDispatcher::acquire())
+  : m_dispatcher(NotificationDispatcher::acquire()),
+    m_pPeakSink(std::make_shared<detail::PeakSink>())
 {
 }
 
@@ -47,7 +49,6 @@ AudioDevice::addObserver
         bool bIsDefaultDevice = m_bIsDefaultDevice;
         float volume = m_volume;
         bool bMuted = m_bMuted;
-        float peak = m_peak;
         std::vector<std::pair<std::string, std::weak_ptr<AudioSession>>> sessions;
         sessions.reserve(m_audioSessions.size());
         for (const auto &entry : m_audioSessions)
@@ -63,7 +64,6 @@ AudioDevice::addObserver
              bIsDefaultDevice,
              volume,
              bMuted,
-             peak,
              sessions = std::move(sessions)]()
             {
                 if (auto obs = weakObs.lock())
@@ -74,7 +74,6 @@ AudioDevice::addObserver
                     obs->onDefaultChange(bIsDefaultDevice);
                     obs->onVolumeChange(volume);
                     obs->onMuteChange(bMuted);
-                    obs->onPeakSample(peak);
 
                     for (const auto &entry : sessions)
                     {
@@ -204,15 +203,11 @@ AudioDevice::updateMute(bool bMuted)
 void
 AudioDevice::updatePeakSample(float peak)
 {
-    detail::updateFieldAndNotify(
-        m_mutex,
-        m_peak,
-        peak,
-        [](float a, float b) { return detail::floatNearlyEqual(a, b); },
-        m_dispatcher,
-        m_observers,
-        &Observer::onPeakSample
-    );
+    {
+        LOCK_GUARD(m_mutex);
+        m_peak = peak;
+    }
+    m_pPeakSink->emit(std::string(), peak);
 }
 
 void
@@ -222,9 +217,25 @@ AudioDevice::addSession
     std::shared_ptr<AudioSession> pAudioSession
 )
 {
+    if (pAudioSession)
+    {
+        // The session's peaks reach this device's mixer through this device's sink,
+        // which outlives the device for as long as the session holds it.
+        pAudioSession->m_pPeakSink->set(
+            [sink = m_pPeakSink, audioSessionId](const std::string &, float peak) {
+                sink->emit(audioSessionId, peak);
+            }
+        );
+    }
+
     LOCK_GUARD(m_mutex);
     std::weak_ptr<AudioSession> weakSession = pAudioSession;
-    m_audioSessions[audioSessionId] = std::move(pAudioSession);
+    auto &slot = m_audioSessions[audioSessionId];
+    if (slot && slot != pAudioSession)
+    {
+        slot->m_pPeakSink->clear();
+    }
+    slot = std::move(pAudioSession);
     detail::dispatchToObservers(
         m_dispatcher,
         detail::snapshotAndPrune(m_observers),
@@ -240,8 +251,23 @@ AudioDevice::removeSession
     const std::string &audioSessionId
 )
 {
+    std::shared_ptr<AudioSession> pRemoved;
+    {
+        LOCK_GUARD(m_mutex);
+        auto it = m_audioSessions.find(audioSessionId);
+        if (it != m_audioSessions.end())
+        {
+            pRemoved = std::move(it->second);
+            m_audioSessions.erase(it);
+        }
+    }
+    if (pRemoved)
+    {
+        pRemoved->m_pPeakSink->clear();
+        m_pPeakSink->sessionRemoved(audioSessionId);
+    }
+
     LOCK_GUARD(m_mutex);
-    m_audioSessions.erase(audioSessionId);
     detail::dispatchToObservers(
         m_dispatcher,
         detail::snapshotAndPrune(m_observers),

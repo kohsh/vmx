@@ -201,3 +201,27 @@ FTXUIVolumeMixerObserver::onAudioDeviceRemoved
         }
     });
 }
+
+void
+FTXUIVolumeMixerObserver::onPeakSample
+(
+    const std::string &audioDeviceId,
+    const std::string &audioSessionId,
+    float peak
+)
+{
+    auto weakSelf = weak_from_this();
+    runOnUiThread([weakSelf, audioDeviceId, audioSessionId, peak]()
+    {
+        auto self = weakSelf.lock();
+        if (!self)
+        {
+            return;
+        }
+        auto it = self->m_audioDeviceObservers.find(audioDeviceId);
+        if (it != self->m_audioDeviceObservers.end())
+        {
+            it->second->showPeak(audioSessionId, peak);
+        }
+    });
+}

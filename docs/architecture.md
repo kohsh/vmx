@@ -81,6 +81,8 @@ digraph VmxComposition {
         core_dsp      [label="AudioDsp (dsp)\napplyRampedGain()\nmeasurePeak()\nAudioBufferView", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
         core_tracker  [label="ProcessDeviceTracker\nPause retention &\ndefault migration", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
         core_cache    [label="SessionStateCache\nPID + appKey\nvolume/mute cache", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+        core_memory   [label="VolumeMemory\nAppVolumeStore file\nsaved after a change", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+        core_peaks    [label="PeakRouter / PeakSink\nfastest rate wins\nper-observer max-hold", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
     }
 
     subgraph cluster_macos {
@@ -122,6 +124,7 @@ digraph VmxComposition {
     consumer -> pub_log [style=dashed];
 
     pub_mixer -> core_dispatch;
+    pub_mixer -> core_peaks;
     pub_device -> core_obs;
     pub_session -> core_obs;
     core_obs -> core_dispatch;
@@ -130,6 +133,7 @@ digraph VmxComposition {
     mac_mixer -> core_periodic [style=dotted];
     mac_mixer -> core_tracker [style=dotted];
     mac_session -> core_cache [style=dotted];
+    mac_session -> core_memory [style=dotted];
     mac_tap -> core_dsp [style=dotted];
     mac_tap -> os_mac;
 
@@ -350,6 +354,24 @@ Neither OS provides push-based peak-level notifications, so both `MacOSVolumeMix
   `m_periodicFunction()`, and both mixer destructors explicitly call `m_peakSamplingThread.stop()`
   **before** releasing devices or unregistering OS listeners so the poller can never race with
   member teardown.
+
+### Peak Rates per Observer (`PeakRouter`, `PeakSink`)
+Observers ask the mixer, not devices or sessions, for peaks, each at its own `vmx::PeakRate`
+(25 ms &times; 2<sup>n</sup>). `VolumeMixer` owns a `detail::PeakRouter` that holds each
+observer's rate by `weak_ptr`:
+
+- **Arbitration**: the fastest live rate wins. Whenever it changes (an observer added, re-rated,
+  removed, or found expired on the next sample) the router calls the protected backend hook
+  `setPeakSamplingPeriod()`, which only changes the backend's `PeriodicWorkThread` period and so
+  is safe from the sampling thread itself. With no rate left, sampling pauses (`0ms`).
+- **Routing**: `updatePeakSample()` on a device or session hands the level to its
+  `detail::PeakSink`. A session's sink forwards to its device's sink with the session's ID, and a
+  device's sink forwards to the router with the device's ID. Removing a session or device clears
+  its sink (waiting out an in-flight sample), so a removed or orphaned object's peaks go nowhere.
+- **Per-observer delivery**: with the mixer sampling at period *P* and an observer at period
+  *Q* (a whole multiple of *P*), the router keeps the loudest of every *Q/P* samples per device and
+  session and delivers it through the dispatcher to `Observer::onPeakSample(deviceId, sessionId,
+  peak)`, skipping a level within `1e-4` of the last one that observer got.
 
 ### Lock-Free Fast-Path Diagnostic Logging (`Log.h` / `Log.cpp`)
 Because logging calls are sprinkled across hot backend paths and observer error handlers,

@@ -21,11 +21,13 @@ namespace vmx
 MacOSAudioDevice::MacOSAudioDevice(
     AudioDeviceID deviceId,
     bool bDefaultDevice,
-    std::shared_ptr<MacOSSessionStateCache> sessionStateCache
+    std::shared_ptr<MacOSSessionStateCache> sessionStateCache,
+    std::shared_ptr<VolumeMemory> volumeMemory
 )
   : m_deviceId(deviceId),
     m_outputChannelCount(macos::getOutputChannelCount(deviceId)),
-    m_sessionStateCache(std::move(sessionStateCache))
+    m_sessionStateCache(std::move(sessionStateCache)),
+    m_volumeMemory(std::move(volumeMemory))
 {
     if (auto uid = macos::getStringProperty(m_deviceId, kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal))
     {
@@ -190,7 +192,7 @@ MacOSAudioDevice::syncSessions(const std::set<AudioObjectID> &activeProcessObjec
     {
         createdSessions.emplace_back(
             procId,
-            std::make_shared<MacOSAudioSession>(procId, m_deviceId, m_uid, m_sessionStateCache)
+            std::make_shared<MacOSAudioSession>(procId, m_deviceId, m_uid, m_sessionStateCache, m_volumeMemory)
         );
     }
 

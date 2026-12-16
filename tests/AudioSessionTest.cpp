@@ -105,7 +105,6 @@ TEST(AudioSessionTest, FloatEpsilonSuppressesJitterButPreservesBoundaries)
 {
     auto session = std::make_shared<FakeAudioSession>();
     session->changeVolume(0.5f);
-    session->setPeak(0.25f);
 
     auto obs = std::make_shared<NiceMock<MockSessionObserver>>();
     {
@@ -113,18 +112,11 @@ TEST(AudioSessionTest, FloatEpsilonSuppressesJitterButPreservesBoundaries)
         EXPECT_CALL(*obs, onVolumeChange(FloatNear(0.99995f, 1e-6f)));
         EXPECT_CALL(*obs, onVolumeChange(FloatNear(1.0f, 1e-6f)));
     }
-    {
-        InSequence seq;
-        EXPECT_CALL(*obs, onPeakSample(FloatNear(0.00005f, 1e-6f)));
-        EXPECT_CALL(*obs, onPeakSample(FloatNear(0.0f, 1e-6f)));
-    }
 
     session->addObserver(obs, false);
     session->changeVolume(0.50002f); // within 1e-4 epsilon -> suppressed
     session->changeVolume(0.99995f); // outside epsilon -> delivered
     session->changeVolume(1.0f);     // exact 1.0 boundary -> delivered even though delta < 1e-4
-    session->setPeak(0.00005f);      // outside epsilon -> delivered
-    session->setPeak(0.0f);          // exact 0.0 boundary -> delivered even though delta < 1e-4
     flushDispatcher();
 }
 

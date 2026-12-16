@@ -1,10 +1,12 @@
 /* ==== Application Includes =============================================== */
 #include "MacOSAudioSession.h"
+#include "AppVolumeKey.h"
 #include "SystemSounds.h"
 #include <vmx/Log.h>
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
+#include <optional>
 #include <exception>
 #include <filesystem>
 #include <system_error>
@@ -76,11 +78,13 @@ MacOSAudioSession::MacOSAudioSession(
     AudioObjectID processObjectId,
     AudioDeviceID targetDeviceId,
     const std::string &targetDeviceUid,
-    std::shared_ptr<MacOSSessionStateCache> stateCache
+    std::shared_ptr<MacOSSessionStateCache> stateCache,
+    std::shared_ptr<VolumeMemory> volumeMemory
 )
   : m_processObjectId(processObjectId),
     m_id(std::to_string(processObjectId)),
-    m_stateCache(std::move(stateCache))
+    m_stateCache(std::move(stateCache)),
+    m_volumeMemory(std::move(volumeMemory))
 {
     if (auto pid = macos::getPropertyData<pid_t>(m_processObjectId, kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal))
     {
@@ -133,9 +137,22 @@ MacOSAudioSession::MacOSAudioSession(
     }
 
     const uint32_t cachePid = m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u;
-    const MacOSSessionSettings initialSettings = m_stateCache
-        ? m_stateCache->lookup(cachePid, m_bundleId)
-        : MacOSSessionSettings{};
+    const std::optional<MacOSSessionSettings> cachedSettings = m_stateCache
+        ? m_stateCache->find(cachePid, m_bundleId)
+        : std::nullopt;
+    MacOSSessionSettings initialSettings = cachedSettings.value_or(MacOSSessionSettings{});
+
+    // Volume memory: an app seen in an earlier run starts at its last volume.
+    // What this run already set (the cache) wins, so a session re-created on
+    // another device keeps its mute too.
+    m_volumeKey = appVolumeKey(isSystemSounds(), getIconPath(), sessionName);
+    if (m_volumeMemory && !cachedSettings)
+    {
+        if (const auto remembered = m_volumeMemory->recall(m_volumeKey))
+        {
+            initialSettings.volume = *remembered;
+        }
+    }
 
     updateVolume(initialSettings.volume);
     updateMute(initialSettings.bMuted);
@@ -300,6 +317,10 @@ MacOSAudioSession::changeVolume(float volume)
     if (m_stateCache)
     {
         m_stateCache->updateVolume(m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u, m_bundleId, clamped);
+    }
+    if (m_volumeMemory)
+    {
+        m_volumeMemory->remember(m_volumeKey, clamped);
     }
     m_processTap->setVolume(clamped);
     handleAuthorizationState();

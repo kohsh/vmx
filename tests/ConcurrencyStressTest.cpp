@@ -8,6 +8,7 @@
 
 using vmx::AudioDevice;
 using vmx::AudioSession;
+using vmx::PeakRate;
 using vmx::VolumeMixer;
 using vmx::test::FakeAudioDevice;
 using vmx::test::FakeAudioSession;
@@ -25,7 +26,6 @@ public:
     void onStateChange(AudioSession::State) override { count.fetch_add(1, std::memory_order_relaxed); }
     void onVolumeChange(float) override { count.fetch_add(1, std::memory_order_relaxed); }
     void onMuteChange(bool) override { count.fetch_add(1, std::memory_order_relaxed); }
-    void onPeakSample(float) override { count.fetch_add(1, std::memory_order_relaxed); }
     void onControlCapabilityChange(AudioSession::ControlCapability) override { count.fetch_add(1, std::memory_order_relaxed); }
 
     std::atomic<int> count{0};
@@ -40,7 +40,6 @@ public:
     void onDefaultChange(bool) override { count.fetch_add(1, std::memory_order_relaxed); }
     void onVolumeChange(float) override { count.fetch_add(1, std::memory_order_relaxed); }
     void onMuteChange(bool) override { count.fetch_add(1, std::memory_order_relaxed); }
-    void onPeakSample(float) override { count.fetch_add(1, std::memory_order_relaxed); }
     void onAudioSessionAdded(const std::string &, std::weak_ptr<AudioSession>) override { count.fetch_add(1, std::memory_order_relaxed); }
     void onAudioSessionRemoved(const std::string &) override { count.fetch_add(1, std::memory_order_relaxed); }
 
@@ -52,8 +51,10 @@ class CountingMixerObserver : public VolumeMixer::Observer
 public:
     void onAudioDeviceAdded(const std::string &, std::weak_ptr<AudioDevice>) override { count.fetch_add(1, std::memory_order_relaxed); }
     void onAudioDeviceRemoved(const std::string &) override { count.fetch_add(1, std::memory_order_relaxed); }
+    void onPeakSample(const std::string &, const std::string &, float) override { peaks.fetch_add(1, std::memory_order_relaxed); }
 
     std::atomic<int> count{0};
+    std::atomic<int> peaks{0};
 };
 
 } // namespace
@@ -124,7 +125,7 @@ TEST(ConcurrencyStressTest, ParallelMixerAndDeviceTopologyChurn)
 {
     auto mixer = std::make_shared<FakeVolumeMixer>();
     auto mixerObs = std::make_shared<CountingMixerObserver>();
-    mixer->addObserver(mixerObs, true);
+    mixer->addObserver(mixerObs, true, PeakRate::Hz40);
 
     auto device = std::make_shared<FakeAudioDevice>();
     auto deviceObs = std::make_shared<CountingDeviceObserver>();
@@ -141,6 +142,7 @@ TEST(ConcurrencyStressTest, ParallelMixerAndDeviceTopologyChurn)
             auto sess = std::make_shared<FakeAudioSession>();
             sess->changeVolume(0.5f);
             device->attachSession(sid, sess);
+            sess->setPeak(static_cast<float>(i % 10) / 10.0f);
             if ((i % 2) == 1)
             {
                 device->detachSession(sid);
@@ -155,6 +157,7 @@ TEST(ConcurrencyStressTest, ParallelMixerAndDeviceTopologyChurn)
             const std::string did = "extra-dev-" + std::to_string(i % 4);
             auto extra = std::make_shared<FakeAudioDevice>();
             mixer->attachDevice(did, extra);
+            extra->setPeak(static_cast<float>(i % 10) / 10.0f);
             mixer->detachDevice(did);
         }
     });
@@ -166,6 +169,22 @@ TEST(ConcurrencyStressTest, ParallelMixerAndDeviceTopologyChurn)
             (void)mixer->getDevices();
             (void)device->getSessions();
             device->changeVolume(static_cast<float>(i % 100) / 100.0f);
+            device->setPeak(static_cast<float>(i % 7) / 7.0f);
+        }
+    });
+
+    // Peak-rate churn: observers come, change rate and expire while peaks flow
+    threads.emplace_back([&]()
+    {
+        for (int i = 0; i < 100; ++i)
+        {
+            auto ephemeral = std::make_shared<CountingMixerObserver>();
+            mixer->addObserver(ephemeral, false, (i % 2) == 0 ? PeakRate::Hz10 : PeakRate::Hz20);
+            mixer->setPeakRate(ephemeral, PeakRate::Hz5);
+            if ((i % 3) == 0)
+            {
+                mixer->removeObserver(ephemeral);
+            }
         }
     });
 
@@ -176,5 +195,6 @@ TEST(ConcurrencyStressTest, ParallelMixerAndDeviceTopologyChurn)
 
     flushDispatcher();
     EXPECT_GT(mixerObs->count.load(), 0);
+    EXPECT_GT(mixerObs->peaks.load(), 0);
     EXPECT_GT(deviceObs->count.load(), 0);
 }
