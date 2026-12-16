@@ -52,13 +52,20 @@ namespace vmx
 class MacOSVolumeMixer : public VolumeMixer
 {
 public: /* Methods */
-    /** @brief Initializes CoreAudio listeners, discovers output devices/processes, and starts paused peak sampling. */
-    MacOSVolumeMixer();
+    /**
+     * @brief Initializes CoreAudio listeners, discovers output devices/processes, and starts paused peak sampling.
+     * @param options With a `volumeMemoryFile`, sessions start at their app's remembered volume.
+     */
+    explicit MacOSVolumeMixer(const VolumeMixerOptions &options = {});
 
 public: /* Virtual Methods */
     /** @brief Stops peak sampling, unregisters HAL listeners, drains the GCD queue, and releases devices. */
     virtual ~MacOSVolumeMixer();
 
+    /** @brief The volume memory's last file problem, or empty. */
+    virtual std::string volumeMemoryError() const override;
+
+protected: /* Virtual Methods */
     /** @brief Updates the polling period of the internal `PeriodicWorkThread` driving peak metering. */
     virtual void setPeakSamplingPeriod(std::chrono::milliseconds period) override;
 
@@ -83,6 +90,7 @@ private: /* Members */
     std::set<AudioObjectID> m_trackedProcessObjects;
     ProcessDeviceTracker<AudioObjectID, AudioDeviceID> m_processDeviceTracker;
     std::shared_ptr<MacOSSessionStateCache> m_sessionStateCache;
+    std::shared_ptr<VolumeMemory> m_pVolumeMemory; ///< Null when volume memory is off.
     std::map<AudioDeviceID, std::shared_ptr<MacOSAudioDevice>> m_devicesByAudioId;
     PeriodicWorkThread m_peakSamplingThread;
 };

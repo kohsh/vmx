@@ -33,6 +33,7 @@ public: /* Virtual Methods */
     virtual ~FTXUIVolumeMixerObserver();
     virtual void onAudioDeviceAdded(const std::string &audioDeviceId, std::weak_ptr<vmx::AudioDevice> pAudioDevice) override;
     virtual void onAudioDeviceRemoved(const std::string &audioDeviceId) override;
+    virtual void onPeakSample(const std::string &audioDeviceId, const std::string &audioSessionId, float peak) override;
 
 private: /* Methods */
     void updateScreen() { if (m_bCanUpdateScreen) { m_screen.PostEvent(ftxui::Event::Custom); } }

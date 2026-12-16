@@ -188,11 +188,21 @@ void FTXUIAudioDeviceObserver::onMuteChange
     });
 }
 
-void FTXUIAudioDeviceObserver::onPeakSample
+void FTXUIAudioDeviceObserver::showPeak
 (
+    const std::string &audioSessionId,
     float peak
 )
 {
+    if (!audioSessionId.empty())
+    {
+        auto it = m_audioSessionObservers.find(audioSessionId);
+        if (it != m_audioSessionObservers.end())
+        {
+            it->second->showPeak(peak);
+        }
+        return;
+    }
     {
         LOCK_GUARD(m_mutex);
         m_peak = peak;

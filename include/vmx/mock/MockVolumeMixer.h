@@ -26,8 +26,9 @@ class MockAudioSession;
  * @brief Fake mixer exposing "Mock Speakers" (default, with "Mock Music" and
  *        "Mock Browser" sessions) and "Mock Headphones".
  *
- * A background thread animates every peak meter at the period requested via
- * `setPeakSamplingPeriod()`. Works on any OS and needs no audio hardware.
+ * A background thread animates every peak meter at the fastest rate its
+ * observers ask for (see VolumeMixer::addObserver()). Works on any OS and
+ * needs no audio hardware.
  */
 class MockVolumeMixer final : public vmx::VolumeMixer
 {
@@ -38,6 +39,8 @@ class MockVolumeMixer final : public vmx::VolumeMixer
     MockVolumeMixer(const MockVolumeMixer &)            = delete;
     MockVolumeMixer &operator=(const MockVolumeMixer &) = delete;
 
+  protected:
+    /** @brief Animates the peak meters every @p period (0 ms stops them). */
     void setPeakSamplingPeriod(std::chrono::milliseconds period) override;
 
   private:

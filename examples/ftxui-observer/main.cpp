@@ -28,7 +28,7 @@ throwableMain
 
     bool bMock = false;
 
-    app.add_option("-p,--peakSamplingPeriod", peakSamplingPeriodMillis, "Sampling period for peak meters in milliseconds; 0 indicates no sampling");
+    app.add_option("-p,--peakSamplingPeriod", peakSamplingPeriodMillis, "Peak meter period in milliseconds, rounded to the nearest of 25, 50, 100, 200 and 400; 0 turns the meters off");
     app.add_flag("-m,--mock", bMock, "Show vmx::mock::MockVolumeMixer instead of the system mixer (no audio hardware or permissions needed)");
 
     CLI11_PARSE(app, argc, argv);
@@ -54,8 +54,7 @@ throwableMain
     std::unique_ptr<vmx::VolumeMixer> mixer = bMock
         ? std::make_unique<vmx::mock::MockVolumeMixer>()
         : vmx::createVolumeMixer();
-    mixer->addObserver(obs, true);
-    mixer->setPeakSamplingPeriod(std::chrono::milliseconds(peakSamplingPeriodMillis));
+    mixer->addObserver(obs, true, vmx::nearestPeakRate(std::chrono::milliseconds(peakSamplingPeriodMillis)));
     screen.Loop(obs->getRenderer());
 
     return EXIT_SUCCESS;

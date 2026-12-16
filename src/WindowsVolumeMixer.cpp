@@ -555,8 +555,9 @@ CMMNotificationClient::OnPropertyValueChanged
 
 /* ==== Factory Functions ================================================== */
 std::unique_ptr<VolumeMixer>
-createVolumeMixer()
+createVolumeMixer(const VolumeMixerOptions & /*options*/)
 {
+    // Windows remembers each app's volume itself, so volumeMemoryFile needs nothing here.
     return std::make_unique<WindowsVolumeMixer>();
 }
 

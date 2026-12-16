@@ -25,25 +25,15 @@ namespace vmx::mock
  * @ingroup mock_api
  * @brief Deterministic in-memory mixer for unit tests.
  *
- * Starts with no devices: add them with `addFakeDevice()`. It records the
- * peak sampling period it is given instead of sampling, so a test can check
- * what its code asked for.
+ * Starts with no devices: add them with `addFakeDevice()`. It never samples
+ * on its own: a test publishes levels with FakeAudioDevice::emitPeak() and
+ * FakeAudioSession::emitPeak(), and the mixer delivers them to its observers
+ * at their rates. It records the sampling period the mixer gives its backend,
+ * so a test can check the rate its observers asked for.
  */
 class FakeVolumeMixer final : public vmx::VolumeMixer
 {
   public:
-    void setPeakSamplingPeriod(
-        std::chrono::milliseconds period
-    ) override
-    {
-        {
-            const std::scoped_lock lock(m_mutex);
-            m_peakPeriod = period;
-            m_peakSetCount++;
-        }
-        m_cv.notify_all();
-    }
-
     [[nodiscard]] std::chrono::milliseconds lastPeakSamplingPeriod() const
     {
         const std::scoped_lock lock(m_mutex);
@@ -80,6 +70,20 @@ class FakeVolumeMixer final : public vmx::VolumeMixer
     )
     {
         removeDevice(deviceId);
+    }
+
+  protected:
+    /** @brief Records @p period instead of sampling; see lastPeakSamplingPeriod(). */
+    void setPeakSamplingPeriod(
+        std::chrono::milliseconds period
+    ) override
+    {
+        {
+            const std::scoped_lock lock(m_mutex);
+            m_peakPeriod = period;
+            m_peakSetCount++;
+        }
+        m_cv.notify_all();
     }
 
   private:

@@ -50,6 +50,7 @@ public: /* Virtual Methods */
     /** @brief Stops peak polling, unregisters endpoint notifications, and releases COM interfaces. */
     virtual ~WindowsVolumeMixer();
 
+protected: /* Virtual Methods */
     /** @brief Updates the polling period of the internal `PeriodicWorkThread` driving peak metering. */
     virtual void setPeakSamplingPeriod(std::chrono::milliseconds period) override;
 

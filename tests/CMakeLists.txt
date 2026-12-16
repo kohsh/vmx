@@ -28,6 +28,8 @@ add_executable(vmx_tests
     ConcurrencyStressTest.cpp
     MockVolumeMixerTest.cpp
     FakeVolumeMixerTest.cpp
+    PeakRateTest.cpp
+    VolumeMemoryTest.cpp
 )
 
 target_link_libraries(vmx_tests

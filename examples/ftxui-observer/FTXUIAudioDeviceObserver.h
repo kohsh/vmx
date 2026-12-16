@@ -29,6 +29,8 @@ public: /* Methods */
         std::function<void(void)> onBecameDefaultFunc
     );
     ftxui::Component getRenderer() { return m_renderer; }
+    /** @brief Shows a level from the mixer: the device's own (@p audioSessionId empty) or a session's (UI thread). */
+    void showPeak(const std::string &audioSessionId, float peak);
     ftxui::Component getMenuEntry() { return m_menuEntry; }
     bool isDefaultDevice() const
     {
@@ -44,7 +46,6 @@ public: /* Virtual Methods */
     virtual void onDefaultChange(bool bIsDefaultDevice) override;
     virtual void onVolumeChange(float volume) override;
     virtual void onMuteChange(bool bMuted) override;
-    virtual void onPeakSample(float peak) override;
     virtual void onAudioSessionAdded(const std::string &audioSessionId, std::weak_ptr<vmx::AudioSession> pAudioSession) override;
     virtual void onAudioSessionRemoved(const std::string &audioSessionId) override;
 

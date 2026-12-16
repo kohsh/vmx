@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 /* ==== Standard Library Includes ========================================== */
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <memory>
@@ -78,14 +79,14 @@ public:
 class FakeVolumeMixer : public VolumeMixer
 {
 public:
-    void setPeakSamplingPeriod(std::chrono::milliseconds period) override { m_period = period; }
+    void setPeakSamplingPeriod(std::chrono::milliseconds period) override { m_period.store(period); }
     void attachDevice(const std::string &id, std::shared_ptr<AudioDevice> device)
     {
         addDevice(id, std::move(device));
     }
     void detachDevice(const std::string &id) { removeDevice(id); }
 
-    std::chrono::milliseconds m_period{0};
+    std::atomic<std::chrono::milliseconds> m_period{std::chrono::milliseconds(0)};
 };
 
 class MockSessionObserver : public AudioSession::Observer
@@ -96,7 +97,6 @@ public:
     MOCK_METHOD(void, onStateChange, (AudioSession::State state), (override));
     MOCK_METHOD(void, onVolumeChange, (float volume), (override));
     MOCK_METHOD(void, onMuteChange, (bool bMuted), (override));
-    MOCK_METHOD(void, onPeakSample, (float peak), (override));
     MOCK_METHOD(void, onControlCapabilityChange, (AudioSession::ControlCapability capability), (override));
 };
 
@@ -109,7 +109,6 @@ public:
     MOCK_METHOD(void, onDefaultChange, (bool bIsDefaultDevice), (override));
     MOCK_METHOD(void, onVolumeChange, (float volume), (override));
     MOCK_METHOD(void, onMuteChange, (bool bMuted), (override));
-    MOCK_METHOD(void, onPeakSample, (float peak), (override));
     MOCK_METHOD(void, onAudioSessionAdded, (const std::string &audioSessionId, std::weak_ptr<AudioSession> pAudioSession), (override));
     MOCK_METHOD(void, onAudioSessionRemoved, (const std::string &audioSessionId), (override));
 };
@@ -119,6 +118,7 @@ class MockMixerObserver : public VolumeMixer::Observer
 public:
     MOCK_METHOD(void, onAudioDeviceAdded, (const std::string &audioDeviceId, std::weak_ptr<AudioDevice> pAudioDevice), (override));
     MOCK_METHOD(void, onAudioDeviceRemoved, (const std::string &audioDeviceId), (override));
+    MOCK_METHOD(void, onPeakSample, (const std::string &audioDeviceId, const std::string &audioSessionId, float peak), (override));
 };
 
 } // namespace vmx::test

@@ -304,6 +304,22 @@ Because CoreAudio has no OS-side per-app mixer database, `MacOSVolumeMixer` owns
   immediately in `CATapMutedWhenTapped` with `m_currentGain` initialized to the cached gain—so even
   a device migration or app restart never emits an unattenuated frame.
 
+### Volume Memory Across Runs (`VolumeMemory`)
+`SessionStateCache` lasts as long as the mixer. With `VolumeMixerOptions::volumeMemoryFile` set,
+`MacOSVolumeMixer` also owns a `VolumeMemory` (an `AppVolumeStore` file behind a mutex), passed
+down to every session beside the cache:
+
+- **Key**: `appVolumeKey()`: `system-sounds`, else `icon:` and the `.app` path, else `name:` and
+  the session name, the same keys VMX Deck used, so its `app-volumes.txt` files carry over.
+- **Restore**: a session with no `SessionStateCache` entry starts at its remembered volume, set
+  before the tap is created like any cached volume, so the app is never heard louder first.
+- **Remember**: `changeVolume()` remembers the new volume. Only `vmx` changes per-app volume on
+  macOS, so that sees every change. A thread of its own writes the file a second after the first
+  unsaved change (one write for a whole slider drag), and the destructor writes what is left.
+  Mute is not remembered. `volumeMemoryError()` reports a file that can't be read or written.
+
+Windows needs none of this: it remembers each app's volume itself.
+
 ### Process Name & Icon Path Resolution (`resolveProcessName`)
 CoreAudio process objects expose only a `pid_t` and optional `kAudioProcessPropertyBundleID`.
 `MacOSAudioSession` resolves a user-friendly display name and `.app` icon path via a 4-step

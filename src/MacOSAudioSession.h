@@ -9,6 +9,7 @@
 /* ==== Application Includes =============================================== */
 #include "MacOSCoreAudioUtils.h"
 #include "MacOSProcessTap.h"
+#include "VolumeMemory.h"
 #include <vmx/AudioSession.h>
 
 /* ==== Standard Library Includes ========================================== */
@@ -50,12 +51,14 @@ public: /* Methods */
      * @param targetDeviceId  CoreAudio `AudioDeviceID` of the output endpoint.
      * @param targetDeviceUid Persistent UID of the output endpoint (for aggregate tap routing).
      * @param stateCache      Shared cache for restoring/persisting volume and mute settings.
+     * @param volumeMemory    The app volumes kept across runs, or null when volume memory is off.
      */
     MacOSAudioSession(
         AudioObjectID processObjectId,
         AudioDeviceID targetDeviceId,
         const std::string &targetDeviceUid,
-        std::shared_ptr<MacOSSessionStateCache> stateCache
+        std::shared_ptr<MacOSSessionStateCache> stateCache,
+        std::shared_ptr<VolumeMemory> volumeMemory = nullptr
     );
 
     /** @brief Returns the string session identifier (stringified `AudioObjectID`). */
@@ -102,6 +105,8 @@ private: /* Members */
     AudioObjectPropertyListenerBlock m_propertyListenerBlock = nullptr;
     std::vector<AudioObjectPropertyAddress> m_registeredListeners;
     std::shared_ptr<MacOSSessionStateCache> m_stateCache;
+    std::shared_ptr<VolumeMemory> m_volumeMemory;
+    std::string m_volumeKey; ///< This app's key in m_volumeMemory; see appVolumeKey().
     std::unique_ptr<MacOSProcessTap> m_processTap;
 };
 
