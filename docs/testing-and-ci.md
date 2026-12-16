@@ -100,6 +100,12 @@ Rather than introducing virtual mock layers inside the library, `VolumeMixer`, `
   from `flushDispatcher()` guarantees every previously enqueued observer callback has finished
   executing—making asynchronous callback tests 100% deterministic with zero `sleep()` flakes.
 
+The installed `vmx::mock` target (`<vmx/mock/*.h>`) offers consumers the same seam:
+`vmx::mock::FakeVolumeMixer`, `FakeAudioDevice` and `FakeAudioSession` subclass the same base
+classes, with `emit*()` methods to publish changes and `setFailBackend()` to refuse them, and
+`vmx::mock::MockVolumeMixer` animates two devices and two sessions without audio hardware. The
+fakes in `tests/TestHelpers.h` stay private to VMX's own tests.
+
 @dot "Test harness seam: Fake* subclasses drive production base classes and NotificationDispatcher deterministically"
 digraph TestDoubleSeam {
     rankdir=LR;
@@ -149,7 +155,9 @@ per-test timeout. The downstream install test is labeled `packaging` with a 120-
 | **SessionStateCache** | `tests/SessionStateCacheTest.cpp` | `SessionStateCache` (backing `MacOSAudioSession`) | Default `{1.0f, false}` fallback, PID precedence over `appKey` fallback, `appKey` restore for new PIDs, independent volume vs. mute updates preserving the other field, multi-threaded concurrent read/write safety |
 | **Log** | `tests/LogTest.cpp` | `Log`, `ObserverUtils`, `MacOSAudioSession` (`__APPLE__`) | Delivery to registered `LogHandler`, clearing via `nullptr`, swallowing exceptions from user handlers, `Error` logging on throwing observers, `Info` logging on null observer registration, and (on macOS) `MacOSAudioSession(kAudioObjectUnknown)` tap-unavailable fallback to `ControlCapability::Unsupported` |
 | **ConcurrencyStress** | `tests/ConcurrencyStressTest.cpp` | `VolumeMixer`, `AudioDevice`, `AudioSession`, `NotificationDispatcher`, `ObserverUtils` | Parallel writer/reader/ephemeral-observer-churn contention on `AudioSession` and parallel mixer/device/session topology churn (primary target for TSan and ASan+UBSan) |
-| **Consumer Smoke** | `tests/consumer_smoke/` + `tests/run_consumer_smoke.cmake` | Exported CMake package (`vmxConfig.cmake`, `vmxTargets.cmake`, `include/vmx/`) | `cmake --install` into an isolated staging prefix, `find_package(vmx CONFIG REQUIRED)` without access to `src/`, zero OS header leakage under strict `-Werror`/`/WX`, linking `vmx::core` + OS frameworks (`CoreAudio`, `Version.lib`), verifying `&vmx::createVolumeMixer` symbol resolution and `SmokeSession` execution |
+| **MockVolumeMixer** | `tests/MockVolumeMixerTest.cpp` | `vmx::mock::MockVolumeMixer` (private `MockAudioDevice`, `MockAudioSession`) | Two devices and two sessions with their names, defaults and volumes; volume and mute changes apply; peaks animate only while the sampling period is non-zero |
+| **FakeVolumeMixer** | `tests/FakeVolumeMixerTest.cpp` | `vmx::mock::FakeVolumeMixer`, `FakeAudioDevice`, `FakeAudioSession` | Building devices and sessions, `emit*()` reaching observers, refusing changes with `setFailBackend(true)`, recording the peak sampling period |
+| **Consumer Smoke** | `tests/consumer_smoke/` + `tests/run_consumer_smoke.cmake` | Exported CMake package (`vmxConfig.cmake`, `vmxTargets.cmake`, `include/vmx/`) | `cmake --install` into an isolated staging prefix, `find_package(vmx CONFIG REQUIRED)` without access to `src/`, zero OS header leakage under strict `-Werror`/`/WX`, linking `vmx::mock` and `vmx::core` + OS frameworks (`CoreAudio`, `Version.lib`), verifying `&vmx::createVolumeMixer` symbol resolution, `SmokeSession` execution, and a `MockVolumeMixer` and `FakeVolumeMixer` from the installed `<vmx/mock/>` headers |
 
 ---
 

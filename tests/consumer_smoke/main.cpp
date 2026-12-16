@@ -1,6 +1,8 @@
 #include <vmx/AudioDevice.h>
 #include <vmx/AudioSession.h>
 #include <vmx/VolumeMixer.h>
+#include <vmx/mock/FakeVolumeMixer.h>
+#include <vmx/mock/MockVolumeMixer.h>
 
 #include <iostream>
 #include <memory>
@@ -35,6 +37,19 @@ int main()
 
     SmokeSession session;
     if (session.getName() != "SmokeSession" || session.getProcessId() != 1234u)
+    {
+        return 1;
+    }
+
+    // Verify the exported vmx::mock target links and its headers install
+    vmx::mock::MockVolumeMixer mockMixer;
+    if (mockMixer.getDevices().size() != 2u)
+    {
+        return 1;
+    }
+    vmx::mock::FakeVolumeMixer fakeMixer;
+    fakeMixer.addFakeDevice("fake", std::make_shared<vmx::mock::FakeAudioDevice>("Fake"));
+    if (fakeMixer.getDevices().size() != 1u)
     {
         return 1;
     }

@@ -10,7 +10,8 @@ HTML_OUTPUT            = html
 INPUT                  = docs/mainpage-public.md \
                          docs/testing-and-ci.md \
                          docs/groups-public.dox \
-                         include/vmx
+                         include/vmx \
+                         include/vmx/mock
 USE_MDFILE_AS_MAINPAGE = docs/mainpage-public.md
 
 # Restrict strictly to the documented public library interface

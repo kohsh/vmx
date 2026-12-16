@@ -61,6 +61,7 @@ target_link_libraries(vmx_example_ftxui_observer
   PRIVATE ftxui::screen
   PRIVATE ftxui::dom
   PRIVATE ftxui::component
+  PRIVATE vmx::mock # Before what it links, so Apple's ld sees vmx::core once.
   PRIVATE vmx::core
 )
 

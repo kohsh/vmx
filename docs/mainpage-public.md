@@ -76,6 +76,15 @@ Include `<vmx/VolumeMixer.h>` to pull in the complete public API:
 | `<vmx/AudioSession.h>` | `vmx::AudioSession`, `vmx::AudioSession::State`, `vmx::AudioSession::ControlCapability`, `vmx::AudioSession::Observer` | Per-application stream metadata, volume/mute, peak metering, permission capability |
 | `<vmx/Log.h>` | `vmx::LogLevel`, `vmx::LogHandler`, `vmx::setLogHandler()`, `vmx::logMessage()` | Thread-safe process-wide diagnostic logging hook |
 
+The `vmx::mock` target adds mixers that need no audio hardware (see @ref mock_api):
+
+| Header | Primary Types | Responsibility |
+| :--- | :--- | :--- |
+| `<vmx/mock/MockVolumeMixer.h>` | `vmx::mock::MockVolumeMixer` | Synthetic mixer with two devices and two sessions and animated peak meters, for demos, previews and end-to-end tests |
+| `<vmx/mock/FakeVolumeMixer.h>` | `vmx::mock::FakeVolumeMixer` | Deterministic mixer for unit tests; records the peak sampling period it is given |
+| `<vmx/mock/FakeAudioDevice.h>` | `vmx::mock::FakeAudioDevice` | Deterministic device: `emit*()` publishes changes, `addFakeSession()` adds sessions, the backend can refuse changes |
+| `<vmx/mock/FakeAudioSession.h>` | `vmx::mock::FakeAudioSession` | Deterministic session: `emit*()` publishes changes, the backend can refuse changes |
+
 ---
 
 ## Quick Start
@@ -151,6 +160,8 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(vmx)
 
 target_link_libraries(your_target PRIVATE vmx::core)
+# For the mock and fake mixers, list vmx::mock first:
+# target_link_libraries(your_target PRIVATE vmx::mock vmx::core)
 ```
 
 ### Installed Package (`find_package`)
