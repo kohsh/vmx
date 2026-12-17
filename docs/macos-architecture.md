@@ -223,7 +223,8 @@ Additional `MacOSAudioDevice` molding details:
   (`0` &rarr; `State::NotPresent`), then `kAudioDevicePropertyJackIsConnected` (`0` &rarr;
   `State::Unplugged`), defaulting to `State::Active`.
 - **Synthesized device peak meter**: Because CoreAudio has no output-endpoint peak meter,
-  `MacOSAudioDevice::peakSample()` samples every child `MacOSAudioSession::peakSample()`, computes
+  `MacOSAudioDevice::peakSample()` samples every child `MacOSAudioSession::peakSample()` **and**
+  any active hidden monitor-only taps for transient system processes (`m_peakOnlyTaps`), computes
   `maxSessionPeak`, and scales it by `m_cachedVolume` (or `0.0f` when `m_cachedMuted` is true) using
   relaxed atomics.
 
@@ -290,6 +291,14 @@ Key invariants enforced by `ProcessDeviceTracker::resolve()`:
   through. While the daemon plays nothing it sits on that device instead of being ignored, so the
   System Sounds session is always there, as on Windows; while it plays, it follows the devices it
   actually uses. The mixer listens for changes of the system output device and moves it.
+- **Transient built-in system processes stay hidden from the session list**: Built-in macOS
+  background daemons and CoreServices agents (e.g. `PowerChime`, `NotificationCenter`,
+  `ControlCenter`, `avconferenced`, `heard`, `QuickLookUIService`, Siri/speech daemons) are
+  classified by `vmx::isMacOSTransientSystemProcess()` in `src/MacOSProcessPolicy.h` and excluded
+  from `ProcessDeviceTracker` and `AudioDevice::getSessions()`. While one is actively outputting
+  (`kAudioProcessPropertyIsRunningOutput != 0` on a known device), `MacOSAudioDevice::syncPeakOnlyTaps()`
+  attaches a passive `CATapUnmuted` monitor-only `MacOSProcessTap` so its audio still shows up on
+  the device's peak meter; as soon as output stops, the tap is dropped immediately.
 
 ### Cross-Session Settings Persistence (`SessionStateCache`)
 Because CoreAudio has no OS-side per-app mixer database, `MacOSVolumeMixer` owns a shared
@@ -320,18 +329,25 @@ down to every session beside the cache:
 
 Windows needs none of this: it remembers each app's volume itself.
 
-### Process Name & Icon Path Resolution (`resolveProcessName`)
+### Process Name & Icon Path Resolution (`resolveMacOSProcessIdentity`)
 CoreAudio process objects expose only a `pid_t` and optional `kAudioProcessPropertyBundleID`.
-`MacOSAudioSession` resolves a user-friendly display name and `.app` icon path via a 4-step
-fallback chain:
-1. Call `proc_pidpath(pid, ...)` (`<libproc.h>`). If the executable path contains `".app/"`,
-   extract the `.app` bundle directory as `iconPath` (e.g., `/Applications/Safari.app`) and the
-   bundle base name as `name` (e.g., `"Safari"`).
-2. Otherwise, use the executable's filename basename after the last `'/'`.
-3. If `proc_pidpath()` fails (e.g., short-lived or restricted process) and `bundleId` is non-empty,
+`MacOSAudioSession` resolves a user-friendly display name and `.app` icon path via
+`vmx::resolveMacOSProcessIdentity()` (`src/MacOSProcessPolicy.h`):
+1. **WebKit XPC host attribution**: Safari, Safari Web Apps, Mail, and third-party `WKWebView`
+   apps emit audio from a shared `WebKit.framework` XPC helper (`com.apple.WebKit.GPU` /
+   `com.apple.WebKit.WebContent`). For processes matching `isMacOSWebKitHelperProcess()`,
+   `macos::getResponsibleExecutablePath()` queries macOS's
+   `responsibility_get_pid_responsible_for_pid` symbol to resolve the owning host `.app` bundle
+   (e.g. `Safari` and its `.app` path), and keys `SessionStateCache` by that host app so multiple
+   WebKit apps do not collide under `com.apple.WebKit.GPU`.
+2. Call `proc_pidpath(pid, ...)` (`<libproc.h>`). If the executable path contains `".app/"`,
+   extract the `.app` bundle directory as `iconPath` (e.g., `/Applications/Google Chrome.app`) and
+   the bundle base name as `name` (e.g., `"Google Chrome"`).
+3. Otherwise, use the executable's filename basename after the last `'/'`.
+4. If `proc_pidpath()` fails (e.g., short-lived or restricted process) and `bundleId` is non-empty,
    use the suffix after the last `'.'` of the reverse-DNS bundle ID (e.g., `com.apple.Music` &rarr;
    `"Music"`).
-4. Final fallback: `"PID <pid>"` (or the stringified `AudioObjectID`).
+5. Final fallback: `"PID <pid>"` (or the stringified `AudioObjectID`).
 
 `systemsoundserverd` (recognized by `vmx::isMacOSSystemSoundsProcess()` in `src/SystemSounds.h`,
 from its executable name or bundle ID) skips the chain: it is named `"System Sounds"`, as on

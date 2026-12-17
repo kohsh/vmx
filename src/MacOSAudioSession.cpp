@@ -1,6 +1,7 @@
 /* ==== Application Includes =============================================== */
 #include "MacOSAudioSession.h"
 #include "AppVolumeKey.h"
+#include "MacOSProcessPolicy.h"
 #include "SystemSounds.h"
 #include <vmx/Log.h>
 
@@ -14,64 +15,12 @@
 
 /* ==== Operating System Includes ========================================== */
 #include <Block.h>
-#include <libproc.h>
 
 /* ==== Macros ============================================================= */
 #define LOCK_GUARD(mutex_var) const std::lock_guard<decltype(mutex_var)> lock(mutex_var)
 
 namespace vmx
 {
-
-namespace
-{
-
-std::string resolveProcessName(pid_t pid, const std::string &bundleId, std::string &outAppPath)
-{
-    outAppPath.clear();
-
-    if (pid > 0)
-    {
-        char pathBuf[PROC_PIDPATHINFO_MAXSIZE] = { 0 };
-        const int len = proc_pidpath(pid, pathBuf, sizeof(pathBuf));
-        if (len > 0)
-        {
-            const std::string fullPath(pathBuf, static_cast<size_t>(len));
-
-            // If inside a .app bundle, prefer the bundle's display name (e.g. "Safari")
-            const size_t appPos = fullPath.find(".app/");
-            if (appPos != std::string::npos)
-            {
-                outAppPath = fullPath.substr(0, appPos + 4);
-                const size_t slashPos = fullPath.rfind('/', appPos);
-                if (slashPos != std::string::npos && appPos > slashPos + 1)
-                {
-                    return fullPath.substr(slashPos + 1, appPos - slashPos - 1);
-                }
-            }
-
-            const size_t slashPos = fullPath.rfind('/');
-            if (slashPos != std::string::npos && slashPos + 1 < fullPath.size())
-            {
-                return fullPath.substr(slashPos + 1);
-            }
-            return fullPath;
-        }
-    }
-
-    if (!bundleId.empty())
-    {
-        const size_t dotPos = bundleId.rfind('.');
-        if (dotPos != std::string::npos && dotPos + 1 < bundleId.size())
-        {
-            return bundleId.substr(dotPos + 1);
-        }
-        return bundleId;
-    }
-
-    return "PID " + std::to_string(pid);
-}
-
-} // namespace
 
 /* ==== MacOSAudioSession Class ============================================ */
 MacOSAudioSession::MacOSAudioSession(
@@ -104,18 +53,15 @@ MacOSAudioSession::MacOSAudioSession(
         m_bundleId = *bundleId;
     }
 
-    std::string executablePath;
-    if (m_pid > 0)
+    const std::string executablePath = macos::getProcessExecutablePath(m_pid);
+    std::string responsibleAppPath;
+    if (isMacOSWebKitHelperProcess(executablePath, m_bundleId))
     {
-        char pathBuf[PROC_PIDPATHINFO_MAXSIZE] = { 0 };
-        const int len = proc_pidpath(m_pid, pathBuf, sizeof(pathBuf));
-        if (len > 0)
-        {
-            executablePath.assign(pathBuf, static_cast<size_t>(len));
-        }
+        responsibleAppPath = macos::getResponsibleExecutablePath(m_pid);
     }
 
     std::string sessionName;
+    m_cacheKey = m_bundleId;
     if (isMacOSSystemSoundsProcess(executablePath, m_bundleId))
     {
         // systemsoundserverd: alerts and UI sound effects. Name it as Windows does and give
@@ -129,16 +75,23 @@ MacOSAudioSession::MacOSAudioSession(
     }
     else
     {
-        std::string appPath;
-        const std::string name = resolveProcessName(m_pid, m_bundleId, appPath);
-        sessionName = name.empty() ? m_id : name;
+        const uint32_t displayPid = m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u;
+        const MacOSProcessIdentity identity = resolveMacOSProcessIdentity(
+            executablePath, m_bundleId, displayPid, responsibleAppPath);
+        sessionName = identity.name.empty() ? m_id : identity.name;
         updateName(sessionName);
-        updateIconPath(appPath);
+        updateIconPath(identity.iconPath);
+        if (identity.bResolvedFromResponsibleApp)
+        {
+            // Distinguish separate WKWebView host apps (e.g. Safari vs Mail) that share
+            // the same com.apple.WebKit.GPU bundle ID.
+            m_cacheKey = !identity.iconPath.empty() ? identity.iconPath : sessionName;
+        }
     }
 
     const uint32_t cachePid = m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u;
     const std::optional<MacOSSessionSettings> cachedSettings = m_stateCache
-        ? m_stateCache->find(cachePid, m_bundleId)
+        ? m_stateCache->find(cachePid, m_cacheKey)
         : std::nullopt;
     MacOSSessionSettings initialSettings = cachedSettings.value_or(MacOSSessionSettings{});
 
@@ -316,7 +269,7 @@ MacOSAudioSession::changeVolume(float volume)
     const float clamped = std::clamp(volume, 0.0f, 1.0f);
     if (m_stateCache)
     {
-        m_stateCache->updateVolume(m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u, m_bundleId, clamped);
+        m_stateCache->updateVolume(m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u, m_cacheKey, clamped);
     }
     if (m_volumeMemory)
     {
@@ -347,7 +300,7 @@ MacOSAudioSession::changeMute(bool bMuted)
 
     if (m_stateCache)
     {
-        m_stateCache->updateMute(m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u, m_bundleId, bMuted);
+        m_stateCache->updateMute(m_pid > 0 ? static_cast<uint32_t>(m_pid) : 0u, m_cacheKey, bMuted);
     }
     m_processTap->setMute(bMuted);
     handleAuthorizationState();

@@ -1,5 +1,6 @@
 /* ==== Application Includes =============================================== */
 #include "MacOSVolumeMixer.h"
+#include "MacOSProcessPolicy.h"
 #include "MacOSProcessTap.h"
 #include "SystemSounds.h"
 #include <vmx/Log.h>
@@ -15,7 +16,6 @@
 
 /* ==== Operating System Includes ========================================== */
 #include <Block.h>
-#include <libproc.h>
 #include <unistd.h>
 
 /* ==== Macros ============================================================= */
@@ -23,6 +23,31 @@
 
 namespace vmx
 {
+
+namespace
+{
+
+constexpr AudioObjectPropertyAddress kTrackedProcessAddresses[] = {
+    { kAudioProcessPropertyDevices,         kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain },
+    { kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+};
+
+bool isProcessRunningOutput(AudioObjectID procId)
+{
+    if (auto runningOut = macos::getPropertyData<UInt32>(
+            procId, kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal))
+    {
+        return *runningOut != 0;
+    }
+    if (auto running = macos::getPropertyData<UInt32>(
+            procId, kAudioProcessPropertyIsRunning, kAudioObjectPropertyScopeGlobal))
+    {
+        return *running != 0;
+    }
+    return true;
+}
+
+} // namespace
 
 /* ==== MacOSVolumeMixer Class ============================================= */
 MacOSVolumeMixer::MacOSVolumeMixer(const VolumeMixerOptions &options)
@@ -154,14 +179,12 @@ MacOSVolumeMixer::~MacOSVolumeMixer()
         std::swap(processIdsToUnregister, m_trackedProcessObjects);
     }
 
-    const AudioObjectPropertyAddress procDevicesAddress = {
-        kAudioProcessPropertyDevices,
-        kAudioObjectPropertyScopeOutput,
-        kAudioObjectPropertyElementMain
-    };
     for (AudioObjectID procId : processIdsToUnregister)
     {
-        (void)AudioObjectRemovePropertyListenerBlock(procId, &procDevicesAddress, m_listenerQueue, m_processListenerBlock);
+        for (const auto &address : kTrackedProcessAddresses)
+        {
+            (void)AudioObjectRemovePropertyListenerBlock(procId, &address, m_listenerQueue, m_processListenerBlock);
+        }
     }
 
     if (m_listenerQueue != nullptr)
@@ -397,16 +420,21 @@ MacOSVolumeMixer::refreshProcesses()
     }
 
     const pid_t selfPid = getpid();
-    std::set<AudioObjectID> currentProcessSet;
+    std::set<AudioObjectID> allTrackedProcesses;
+    std::set<AudioObjectID> visibleProcessSet;
     // The system sounds daemon is always present, like Windows' System Sounds session:
     // pinned to the system output device while it plays nothing.
     std::map<AudioObjectID, AudioDeviceID> pinnedProcesses;
     std::map<AudioObjectID, std::set<AudioDeviceID>> currentProcessDevices;
+    // Transient built-in macOS daemons (e.g. PowerChime, NotificationCenter, Siri) never
+    // appear in the session list; while actively outputting audio they get hidden peak-only taps.
+    std::map<AudioObjectID, std::set<AudioDeviceID>> transientActiveDevices;
 
     for (AudioObjectID procId : processObjectIds)
     {
         // Never tap our own process (which outputs tapped audio via our private
         // aggregate devices), otherwise we would create a feedback loop.
+        pid_t procPid = 0;
         std::string executablePath;
         if (auto pid = macos::getPropertyData<pid_t>(procId, kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal))
         {
@@ -414,24 +442,19 @@ MacOSVolumeMixer::refreshProcesses()
             {
                 continue;
             }
-            char pathBuf[PROC_PIDPATHINFO_MAXSIZE] = { 0 };
-            const int len = proc_pidpath(*pid, pathBuf, sizeof(pathBuf));
-            if (len > 0)
-            {
-                executablePath.assign(pathBuf, static_cast<size_t>(len));
-            }
+            procPid = *pid;
+            executablePath = macos::getProcessExecutablePath(procPid);
         }
 
-        currentProcessSet.insert(procId);
+        allTrackedProcesses.insert(procId);
 
-        if (systemOutputDeviceId.has_value() && *systemOutputDeviceId != kAudioObjectUnknown)
+        const std::string bundleId = macos::getStringProperty(
+            procId, kAudioProcessPropertyBundleID, kAudioObjectPropertyScopeGlobal).value_or("");
+
+        std::string responsibleAppPath;
+        if (isMacOSWebKitHelperProcess(executablePath, bundleId))
         {
-            const std::string bundleId = macos::getStringProperty(
-                procId, kAudioProcessPropertyBundleID, kAudioObjectPropertyScopeGlobal).value_or("");
-            if (isMacOSSystemSoundsProcess(executablePath, bundleId))
-            {
-                pinnedProcesses[procId] = *systemOutputDeviceId;
-            }
+            responsibleAppPath = macos::getResponsibleExecutablePath(procPid);
         }
 
         const auto outputDevices = macos::getPropertyArray<AudioDeviceID>(
@@ -439,6 +462,29 @@ MacOSVolumeMixer::refreshProcesses()
             kAudioProcessPropertyDevices,
             kAudioObjectPropertyScopeOutput
         );
+
+        if (isMacOSTransientSystemProcess(executablePath, bundleId, responsibleAppPath))
+        {
+            if (!outputDevices.empty() && isProcessRunningOutput(procId))
+            {
+                auto &procDevices = transientActiveDevices[procId];
+                for (AudioDeviceID devId : outputDevices)
+                {
+                    procDevices.insert(devId);
+                }
+            }
+            continue;
+        }
+
+        visibleProcessSet.insert(procId);
+
+        if (systemOutputDeviceId.has_value() && *systemOutputDeviceId != kAudioObjectUnknown)
+        {
+            if (isMacOSSystemSoundsProcess(executablePath, bundleId))
+            {
+                pinnedProcesses[procId] = *systemOutputDeviceId;
+            }
+        }
 
         auto &procDevices = currentProcessDevices[procId];
         for (AudioDeviceID devId : outputDevices)
@@ -451,12 +497,13 @@ MacOSVolumeMixer::refreshProcesses()
     std::vector<AudioObjectID> addedProcesses;
     std::vector<std::pair<AudioDeviceID, std::shared_ptr<MacOSAudioDevice>>> devicesSnapshot;
     std::map<AudioDeviceID, std::set<AudioObjectID>> deviceToProcesses;
+    std::map<AudioDeviceID, std::set<AudioObjectID>> deviceToPeakOnlyProcesses;
     {
         LOCK_GUARD(m_mutex);
 
         for (auto it = m_trackedProcessObjects.begin(); it != m_trackedProcessObjects.end();)
         {
-            if (!currentProcessSet.contains(*it))
+            if (!allTrackedProcesses.contains(*it))
             {
                 removedProcesses.push_back(*it);
                 it = m_trackedProcessObjects.erase(it);
@@ -467,7 +514,7 @@ MacOSVolumeMixer::refreshProcesses()
             }
         }
 
-        for (AudioObjectID procId : currentProcessSet)
+        for (AudioObjectID procId : allTrackedProcesses)
         {
             if (!m_trackedProcessObjects.contains(procId))
             {
@@ -489,15 +536,27 @@ MacOSVolumeMixer::refreshProcesses()
                 ? defaultDeviceId
                 : std::nullopt;
         deviceToProcesses = m_processDeviceTracker.resolve(
-            currentProcessSet,
+            visibleProcessSet,
             currentProcessDevices,
             knownDeviceIds,
             validDefaultDevice,
             pinnedProcesses
         );
+
+        for (const auto &[procId, devIds] : transientActiveDevices)
+        {
+            for (AudioDeviceID devId : devIds)
+            {
+                if (knownDeviceIds.contains(devId))
+                {
+                    deviceToPeakOnlyProcesses[devId].insert(procId);
+                }
+            }
+        }
     }
 
-    // Sync device sessions (which may create/destroy process taps) outside m_mutex
+    // Sync device sessions and hidden transient peak taps (which may create/destroy
+    // process taps) outside m_mutex.
     for (auto &entry : devicesSnapshot)
     {
         auto procIt = deviceToProcesses.find(entry.first);
@@ -509,31 +568,42 @@ MacOSVolumeMixer::refreshProcesses()
         {
             entry.second->syncSessions({});
         }
+
+        auto peakIt = deviceToPeakOnlyProcesses.find(entry.first);
+        if (peakIt != deviceToPeakOnlyProcesses.end())
+        {
+            entry.second->syncPeakOnlyTaps(peakIt->second);
+        }
+        else
+        {
+            entry.second->syncPeakOnlyTaps({});
+        }
     }
 
     // Add/remove process listeners outside m_mutex
-    const AudioObjectPropertyAddress procDevicesAddress = {
-        kAudioProcessPropertyDevices,
-        kAudioObjectPropertyScopeOutput,
-        kAudioObjectPropertyElementMain
-    };
-
     for (AudioObjectID procId : removedProcesses)
     {
-        (void)AudioObjectRemovePropertyListenerBlock(procId, &procDevicesAddress, m_listenerQueue, m_processListenerBlock);
+        for (const auto &address : kTrackedProcessAddresses)
+        {
+            (void)AudioObjectRemovePropertyListenerBlock(procId, &address, m_listenerQueue, m_processListenerBlock);
+        }
     }
 
     for (AudioObjectID procId : addedProcesses)
     {
-        if (AudioObjectHasProperty(procId, &procDevicesAddress))
+        for (const auto &address : kTrackedProcessAddresses)
         {
-            const OSStatus status = AudioObjectAddPropertyListenerBlock(
-                procId, &procDevicesAddress, m_listenerQueue, m_processListenerBlock);
-            if (status != noErr)
+            if (AudioObjectHasProperty(procId, &address))
             {
-                logMessage(LogLevel::Info, "MacOSVolumeMixer",
-                    "Failed to register device routing listener for process object " +
-                    std::to_string(procId) + ": OSStatus " + std::to_string(status));
+                const OSStatus status = AudioObjectAddPropertyListenerBlock(
+                    procId, &address, m_listenerQueue, m_processListenerBlock);
+                if (status != noErr)
+                {
+                    logMessage(LogLevel::Info, "MacOSVolumeMixer",
+                        "Failed to register process listener (selector " +
+                        std::to_string(address.mSelector) + ") for process object " +
+                        std::to_string(procId) + ": OSStatus " + std::to_string(status));
+                }
             }
         }
     }

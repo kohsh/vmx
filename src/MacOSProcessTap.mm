@@ -261,11 +261,13 @@ MacOSProcessTap::MacOSProcessTap(
     std::string targetDeviceUid,
     float initialVolume,
     bool bInitialMuted,
-    std::function<void()> onAuthorized
+    std::function<void()> onAuthorized,
+    bool bMonitorOnly
 )
   : m_processObjectId(processObjectId),
     m_targetDeviceId(targetDeviceId),
     m_targetDeviceUid(std::move(targetDeviceUid)),
+    m_bMonitorOnly(bMonitorOnly),
     m_bAudioObserved(g_bProcessAudioCaptureAuthorized.load(std::memory_order_acquire)),
     m_targetVolume(std::clamp(initialVolume, 0.0f, 1.0f)),
     m_bMuted(bInitialMuted),
@@ -337,7 +339,8 @@ MacOSProcessTap::create(
     const std::string &targetDeviceUid,
     float initialVolume,
     bool bInitialMuted,
-    std::function<void()> onAuthorized
+    std::function<void()> onAuthorized,
+    bool bMonitorOnly
 )
 {
     auto tap = std::unique_ptr<MacOSProcessTap>(
@@ -347,15 +350,17 @@ MacOSProcessTap::create(
             targetDeviceUid,
             initialVolume,
             bInitialMuted,
-            std::move(onAuthorized)
+            std::move(onAuthorized),
+            bMonitorOnly
         )
     );
     {
         std::lock_guard<std::mutex> lock(tap->m_lifecycleMutex);
-        // If TCC authorization has already been confirmed for this process,
-        // launch directly in CATapMutedWhenTapped mode at all volumes (0-100%)
-        // so unattenuated audio never leaks and 99%<->100% transitions stay seamless.
-        const bool wantInterception = tap->isAuthorized();
+        // If TCC authorization has already been confirmed for this process (and
+        // this tap is not monitor-only), launch directly in CATapMutedWhenTapped
+        // mode at all volumes (0-100%) so unattenuated audio never leaks and
+        // 99%<->100% transitions stay seamless.
+        const bool wantInterception = !tap->m_bMonitorOnly && tap->isAuthorized();
         bool bStarted = false;
         if (wantInterception)
         {
@@ -539,7 +544,7 @@ MacOSProcessTap::handleDeviceConfigurationChange()
     }
 
     logMessage(LogLevel::Debug, "MacOSProcessTap", "Restarting process tap after device configuration change for process " + std::to_string(m_processObjectId));
-    const bool wantInterception = isAuthorized();
+    const bool wantInterception = !m_bMonitorOnly && isAuthorized();
 
     stopLocked();
 
@@ -671,6 +676,11 @@ MacOSProcessTap::setTapMuteBehaviorLocked(bool bMuteWhenTapped)
 void
 MacOSProcessTap::updateInterceptionMode()
 {
+    if (m_bMonitorOnly)
+    {
+        return;
+    }
+
     // Once TCC authorization is confirmed, stay permanently in
     // CATapMutedWhenTapped across all volumes (including 100%) so volume
     // changes ramp smoothly without audio path handoff dropouts or clicks.
@@ -759,7 +769,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
             OSStatus status = AudioHardwareCreateProcessTap(tapDescription, &createdTapId);
             if (status != noErr || createdTapId == kAudioObjectUnknown)
             {
-                logMessage(LogLevel::Warning, "MacOSProcessTap",
+                logMessage(m_bMonitorOnly ? LogLevel::Debug : LogLevel::Warning, "MacOSProcessTap",
                     "AudioHardwareCreateProcessTap failed for process " + std::to_string(m_processObjectId) +
                     " with OSStatus " + std::to_string(status) +
                     " (per-app audio capture permission or capability may be unavailable)");

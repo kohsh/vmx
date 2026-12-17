@@ -21,6 +21,7 @@ add_library(vmx_core
     VolumeMemory.h
     VolumeMixer.cpp
     AudioDsp.h
+    MacOSProcessPolicy.h
     PeriodicWorkThread.h
     ProcessDeviceTracker.h
     SessionStateCache.h

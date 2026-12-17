@@ -18,6 +18,8 @@
 /* ==== Operating System Includes ========================================== */
 #include <CoreAudio/CoreAudio.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <dlfcn.h>
+#include <libproc.h>
 #include <unistd.h>
 
 namespace vmx
@@ -297,6 +299,62 @@ inline UInt32 getOutputChannelCount(AudioDeviceID deviceId)
         totalChannels += bufferList->mBuffers[i].mNumberChannels;
     }
     return totalChannels;
+}
+
+/** @brief Returns the full POSIX executable path for @p pid via `proc_pidpath()`, or empty on failure. */
+inline std::string getProcessExecutablePath(pid_t pid)
+{
+    if (pid <= 0)
+    {
+        return "";
+    }
+
+    char pathBuf[PROC_PIDPATHINFO_MAXSIZE] = { 0 };
+    const int len = proc_pidpath(pid, pathBuf, sizeof(pathBuf));
+    if (len <= 0)
+    {
+        return "";
+    }
+    return std::string(pathBuf, static_cast<size_t>(len));
+}
+
+/**
+ * @brief Resolves the executable path of the host application responsible for an XPC helper @p pid.
+ *
+ * Uses macOS's `responsibility_get_pid_responsible_for_pid` symbol when available. Returns an
+ * empty string if the symbol is unavailable, lookup fails, or the responsible PID is @p pid itself.
+ */
+inline std::string getResponsibleExecutablePath(pid_t pid)
+{
+    if (pid <= 0)
+    {
+        return "";
+    }
+
+    using ResponsiblePidFn = pid_t (*)(pid_t);
+    static const ResponsiblePidFn fn = []() -> ResponsiblePidFn
+    {
+        ResponsiblePidFn resolved = nullptr;
+        void *sym = dlsym(RTLD_DEFAULT, "responsibility_get_pid_responsible_for_pid");
+        if (sym != nullptr)
+        {
+            static_assert(sizeof(resolved) == sizeof(sym));
+            std::memcpy(&resolved, &sym, sizeof(resolved));
+        }
+        return resolved;
+    }();
+
+    if (fn == nullptr)
+    {
+        return "";
+    }
+
+    const pid_t responsiblePid = fn(pid);
+    if (responsiblePid <= 0 || responsiblePid == pid)
+    {
+        return "";
+    }
+    return getProcessExecutablePath(responsiblePid);
 }
 
 } // namespace macos

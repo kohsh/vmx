@@ -79,6 +79,15 @@ public: /* Methods */
      */
     void syncSessions(const std::set<AudioObjectID> &activeProcessObjectIds);
 
+    /**
+     * @brief Reconciles hidden monitor-only taps for active transient system processes.
+     *
+     * Transient processes (e.g. PowerChime, NotificationCenter, Siri) are never exposed
+     * as public sessions, but while actively outputting audio their peaks still contribute
+     * to this device's synthesized peak meter.
+     */
+    void syncPeakOnlyTaps(const std::set<AudioObjectID> &activeTransientProcessObjectIds);
+
     /** @brief Samples peak levels across child sessions and updates the aggregate device peak. */
     void peakSample();
 
@@ -119,6 +128,7 @@ private: /* Members */
     std::shared_ptr<MacOSSessionStateCache> m_sessionStateCache;
     std::shared_ptr<VolumeMemory> m_volumeMemory;
     std::map<AudioObjectID, std::shared_ptr<MacOSAudioSession>> m_sessions;
+    std::map<AudioObjectID, std::shared_ptr<MacOSProcessTap>> m_peakOnlyTaps;
 };
 
 } // namespace vmx

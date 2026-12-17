@@ -54,6 +54,8 @@ public: /* Factory */
      * @param initialVolume   Initial normalized gain in [0.0, 1.0].
      * @param bInitialMuted   Initial mute flag.
      * @param onAuthorized    Optional callback invoked once TCC authorization is observed.
+     * @param bMonitorOnly    When true, stays permanently in passive `CATapUnmuted` peak-metering
+     *                        mode and never intercepts, mutes, or re-routes the process's audio.
      * @return Running tap instance, or `nullptr` if process taps are unavailable or creation fails.
      */
     static std::unique_ptr<MacOSProcessTap> create(
@@ -62,7 +64,8 @@ public: /* Factory */
         const std::string &targetDeviceUid,
         float initialVolume = 1.0f,
         bool bInitialMuted = false,
-        std::function<void()> onAuthorized = nullptr
+        std::function<void()> onAuthorized = nullptr,
+        bool bMonitorOnly = false
     );
 
 public: /* Methods */
@@ -101,7 +104,8 @@ private: /* Methods */
         std::string targetDeviceUid,
         float initialVolume,
         bool bInitialMuted,
-        std::function<void()> onAuthorized
+        std::function<void()> onAuthorized,
+        bool bMonitorOnly
     );
     bool startLocked(bool bMuteWhenTapped);
     void stopLocked();
@@ -141,6 +145,7 @@ private: /* Members */
     AudioDeviceIOProcID m_ioProcId = nullptr;
     bool m_bStarted = false;
     bool m_bInterceptionEnabled = false;
+    bool m_bMonitorOnly = false;
     UInt32 m_tapInputBufferOffset = 0;
 
     std::atomic<bool> m_bDestroyed{false};

@@ -101,6 +101,7 @@ private: /* Members */
     std::string m_id;
     pid_t m_pid = 0;
     std::string m_bundleId;
+    std::string m_cacheKey; ///< Fallback key in m_stateCache (host app path for WebKit helpers, else m_bundleId).
     dispatch_queue_t m_listenerQueue = nullptr;
     AudioObjectPropertyListenerBlock m_propertyListenerBlock = nullptr;
     std::vector<AudioObjectPropertyAddress> m_registeredListeners;

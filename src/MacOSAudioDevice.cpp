@@ -217,15 +217,90 @@ MacOSAudioDevice::syncSessions(const std::set<AudioObjectID> &activeProcessObjec
 }
 
 void
+MacOSAudioDevice::syncPeakOnlyTaps(const std::set<AudioObjectID> &activeTransientProcessObjectIds)
+{
+    std::vector<std::shared_ptr<MacOSProcessTap>> removedTaps;
+    std::vector<AudioObjectID> toCreate;
+
+    {
+        LOCK_GUARD(m_mutex);
+
+        for (auto it = m_peakOnlyTaps.begin(); it != m_peakOnlyTaps.end();)
+        {
+            if (!activeTransientProcessObjectIds.contains(it->first))
+            {
+                removedTaps.push_back(std::move(it->second));
+                it = m_peakOnlyTaps.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+
+        for (AudioObjectID procId : activeTransientProcessObjectIds)
+        {
+            if (!m_peakOnlyTaps.contains(procId))
+            {
+                toCreate.push_back(procId);
+            }
+        }
+    }
+
+    // Destroy removed taps outside m_mutex to avoid lock inversion with CoreAudio HAL
+    removedTaps.clear();
+
+    std::vector<std::pair<AudioObjectID, std::shared_ptr<MacOSProcessTap>>> createdTaps;
+    createdTaps.reserve(toCreate.size());
+    for (AudioObjectID procId : toCreate)
+    {
+        auto tap = MacOSProcessTap::create(
+            procId,
+            m_deviceId,
+            m_uid,
+            1.0f,
+            false,
+            nullptr,
+            /*bMonitorOnly=*/true
+        );
+        if (tap && tap->isActive())
+        {
+            createdTaps.emplace_back(procId, std::shared_ptr<MacOSProcessTap>(std::move(tap)));
+        }
+    }
+
+    std::vector<std::shared_ptr<MacOSProcessTap>> duplicateTaps;
+    if (!createdTaps.empty())
+    {
+        LOCK_GUARD(m_mutex);
+        for (auto &entry : createdTaps)
+        {
+            auto [it, inserted] = m_peakOnlyTaps.emplace(entry.first, entry.second);
+            if (!inserted)
+            {
+                duplicateTaps.push_back(std::move(entry.second));
+            }
+        }
+    }
+    duplicateTaps.clear();
+}
+
+void
 MacOSAudioDevice::peakSample()
 {
     std::vector<std::shared_ptr<MacOSAudioSession>> sessionsSnapshot;
+    std::vector<std::shared_ptr<MacOSProcessTap>> peakOnlyTapsSnapshot;
     {
         LOCK_GUARD(m_mutex);
         sessionsSnapshot.reserve(m_sessions.size());
         for (const auto &entry : m_sessions)
         {
             sessionsSnapshot.push_back(entry.second);
+        }
+        peakOnlyTapsSnapshot.reserve(m_peakOnlyTaps.size());
+        for (const auto &entry : m_peakOnlyTaps)
+        {
+            peakOnlyTapsSnapshot.push_back(entry.second);
         }
     }
 
@@ -236,6 +311,14 @@ MacOSAudioDevice::peakSample()
         if (sessionPeak > maxSessionPeak)
         {
             maxSessionPeak = sessionPeak;
+        }
+    }
+    for (const auto &tap : peakOnlyTapsSnapshot)
+    {
+        const float tapPeak = tap->consumePeak();
+        if (tapPeak > maxSessionPeak)
+        {
+            maxSessionPeak = tapPeak;
         }
     }
 

@@ -22,6 +22,7 @@ add_executable(vmx_tests
     PeriodicWorkThreadTest.cpp
     AudioDspTest.cpp
     LogTest.cpp
+    MacOSProcessPolicyTest.cpp
     ProcessDeviceTrackerTest.cpp
     SessionStateCacheTest.cpp
     SystemSoundsTest.cpp
