@@ -51,6 +51,10 @@ TEST(MacOSProcessPolicyTest, ClassifiesBuiltInTransientSystemProcesses)
     EXPECT_TRUE(isMacOSTransientSystemProcess(
         "/System/Library/PrivateFrameworks/CoreSpeech.framework/corespeechd",
         "com.apple.corespeechd"));
+    EXPECT_TRUE(isMacOSTransientSystemProcess(
+        "/System/Volumes/Preboot/Cryptexes/Incoming/OS/System/Library/PrivateFrameworks/"
+        "CoreSpeech.framework/corespeechd",
+        "com.apple.corespeechd"));
     EXPECT_TRUE(isMacOSTransientSystemProcess("/usr/libexec/avconferenced", ""));
     EXPECT_TRUE(isMacOSTransientSystemProcess("/usr/libexec/heard", "com.apple.accessibility.heard"));
     EXPECT_TRUE(isMacOSTransientSystemProcess("/usr/libexec/AirPlayXPCHelper", ""));

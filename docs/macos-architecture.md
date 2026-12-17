@@ -336,10 +336,11 @@ CoreAudio process objects expose only a `pid_t` and optional `kAudioProcessPrope
 1. **WebKit XPC host attribution**: Safari, Safari Web Apps, Mail, and third-party `WKWebView`
    apps emit audio from a shared `WebKit.framework` XPC helper (`com.apple.WebKit.GPU` /
    `com.apple.WebKit.WebContent`). For processes matching `isMacOSWebKitHelperProcess()`,
-   `macos::getResponsibleExecutablePath()` queries macOS's
+   `macos::getResponsibleProcess()` queries macOS's
    `responsibility_get_pid_responsible_for_pid` symbol to resolve the owning host `.app` bundle
-   (e.g. `Safari` and its `.app` path), and keys `SessionStateCache` by that host app so multiple
-   WebKit apps do not collide under `com.apple.WebKit.GPU`.
+   (e.g. `Safari`, its `.app` path, and its host PID via `getProcessId()` so AppKit UIs get the
+   host app's icon instead of the generic XPC icon), and keys `SessionStateCache` by that host app
+   so multiple WebKit apps do not collide under `com.apple.WebKit.GPU`.
 2. Call `proc_pidpath(pid, ...)` (`<libproc.h>`). If the executable path contains `".app/"`,
    extract the `.app` bundle directory as `iconPath` (e.g., `/Applications/Google Chrome.app`) and
    the bundle base name as `name` (e.g., `"Google Chrome"`).

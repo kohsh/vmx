@@ -13,6 +13,7 @@
 #include <cstring>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 /* ==== Operating System Includes ========================================== */
@@ -319,16 +320,16 @@ inline std::string getProcessExecutablePath(pid_t pid)
 }
 
 /**
- * @brief Resolves the executable path of the host application responsible for an XPC helper @p pid.
+ * @brief Resolves the PID and executable path of the host application responsible for an XPC helper @p pid.
  *
- * Uses macOS's `responsibility_get_pid_responsible_for_pid` symbol when available. Returns an
- * empty string if the symbol is unavailable, lookup fails, or the responsible PID is @p pid itself.
+ * Uses macOS's `responsibility_get_pid_responsible_for_pid` symbol when available. Returns
+ * `std::nullopt` if the symbol is unavailable, lookup fails, or the responsible PID is @p pid itself.
  */
-inline std::string getResponsibleExecutablePath(pid_t pid)
+inline std::optional<std::pair<pid_t, std::string>> getResponsibleProcess(pid_t pid)
 {
     if (pid <= 0)
     {
-        return "";
+        return std::nullopt;
     }
 
     using ResponsiblePidFn = pid_t (*)(pid_t);
@@ -346,15 +347,27 @@ inline std::string getResponsibleExecutablePath(pid_t pid)
 
     if (fn == nullptr)
     {
-        return "";
+        return std::nullopt;
     }
 
     const pid_t responsiblePid = fn(pid);
     if (responsiblePid <= 0 || responsiblePid == pid)
     {
-        return "";
+        return std::nullopt;
     }
-    return getProcessExecutablePath(responsiblePid);
+    return std::make_pair(responsiblePid, getProcessExecutablePath(responsiblePid));
+}
+
+/**
+ * @brief Resolves the executable path of the host application responsible for an XPC helper @p pid.
+ */
+inline std::string getResponsibleExecutablePath(pid_t pid)
+{
+    if (auto responsible = getResponsibleProcess(pid))
+    {
+        return std::move(responsible->second);
+    }
+    return "";
 }
 
 } // namespace macos

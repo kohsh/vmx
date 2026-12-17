@@ -54,10 +54,15 @@ MacOSAudioSession::MacOSAudioSession(
     }
 
     const std::string executablePath = macos::getProcessExecutablePath(m_pid);
+    pid_t responsiblePid = 0;
     std::string responsibleAppPath;
     if (isMacOSWebKitHelperProcess(executablePath, m_bundleId))
     {
-        responsibleAppPath = macos::getResponsibleExecutablePath(m_pid);
+        if (auto responsible = macos::getResponsibleProcess(m_pid))
+        {
+            responsiblePid = responsible->first;
+            responsibleAppPath = std::move(responsible->second);
+        }
     }
 
     std::string sessionName;
@@ -83,6 +88,13 @@ MacOSAudioSession::MacOSAudioSession(
         updateIconPath(identity.iconPath);
         if (identity.bResolvedFromResponsibleApp)
         {
+            // Report the owning host app's PID (e.g. Safari rather than com.apple.WebKit.GPU)
+            // so macOS UIs querying NSRunningApplication(processIdentifier:) get the host app's
+            // icon instead of the generic XPC helper icon.
+            if (responsiblePid > 0)
+            {
+                updateProcessId(static_cast<uint32_t>(responsiblePid));
+            }
             // Distinguish separate WKWebView host apps (e.g. Safari vs Mail) that share
             // the same com.apple.WebKit.GPU bundle ID.
             m_cacheKey = !identity.iconPath.empty() ? identity.iconPath : sessionName;

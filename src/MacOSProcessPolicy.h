@@ -129,10 +129,12 @@ inline bool isMacOSTransientSystemProcess(
             return false;
         }
 
-        constexpr std::array<std::string_view, 7> kTransientPathPrefixes = {
+        constexpr std::array<std::string_view, 9> kTransientPathPrefixes = {
             "/System/Library/",
             "/System/Cryptexes/OS/System/Library/",
+            "/System/Cryptexes/Incoming/OS/System/Library/",
             "/System/Volumes/Preboot/Cryptexes/OS/System/Library/",
+            "/System/Volumes/Preboot/Cryptexes/Incoming/OS/System/Library/",
             "/Library/Apple/System/Library/",
             "/usr/libexec/",
             "/usr/sbin/",
