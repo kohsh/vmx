@@ -170,7 +170,7 @@ include(FetchContent)
 FetchContent_Declare(
   vmx
   GIT_REPOSITORY https://github.com/kohsh/vmx.git
-  GIT_TAG        v0.5.0
+  GIT_TAG        v0.5.1
 )
 FetchContent_MakeAvailable(vmx)
 
