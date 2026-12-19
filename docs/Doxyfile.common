@@ -1,6 +1,6 @@
 # Shared Doxygen configuration for vmx (included by Doxyfile.public and Doxyfile.internal)
 
-PROJECT_NUMBER         = 0.2.0
+PROJECT_NUMBER         = 0.5.2
 PROJECT_LOGO           = docs/logo.svg
 OUTPUT_DIRECTORY       = build/docs
 CREATE_SUBDIRS         = NO

@@ -60,6 +60,7 @@ inline bool extractAppBundleIdentity(std::string_view fullPath, std::string &out
 
 /**
  * @brief Returns true if a CoreAudio process is a WebKit XPC helper (e.g. `com.apple.WebKit.GPU`).
+ * @ingroup internal_core
  *
  * Safari, Safari Web Apps, Mail, and third-party WKWebView apps emit audio from a shared
  * system `WebKit.framework` XPC service rather than their own `.app` executable. Resolving
@@ -87,6 +88,7 @@ inline bool isMacOSWebKitHelperProcess(std::string_view executablePath, std::str
  * @brief Returns true if a macOS CoreAudio process is a built-in transient system daemon/agent
  *        (e.g. `PowerChime`, `NotificationCenter`, `ControlCenter`, `avconferenced`, `heard`,
  *        `QuickLookUIService`, Siri/speech daemons) that should not appear in the session list.
+ * @ingroup internal_core
  *
  * Transient processes are excluded from the visible session list and dropped immediately when
  * they stop outputting audio, while still contributing to the device's peak meter via hidden
@@ -187,6 +189,7 @@ inline bool isMacOSTransientSystemProcess(
 
 /**
  * @brief Resolves a display name and `.app` icon path for a non-System-Sounds macOS process.
+ * @ingroup internal_core
  *
  * When @p executablePath / @p bundleId identifies a WebKit XPC helper and @p responsibleAppPath
  * points inside a `.app` bundle (such as Safari or a WKWebView app), the helper is attributed

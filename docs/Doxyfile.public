@@ -1,4 +1,4 @@
-# Doxygen configuration for the Public Library API (include/vmx/)
+# Doxygen configuration for the Public Library API (include/vmx/ and include/vmx/mock/)
 # Outputs to: build/docs/html/
 
 @INCLUDE               = docs/Doxyfile.common

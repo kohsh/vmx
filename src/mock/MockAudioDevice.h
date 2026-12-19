@@ -1,6 +1,6 @@
 /**
  * @file MockAudioDevice.h
- * @ingroup mock_api
+ * @ingroup internal_impl
  * @brief Synthetic `vmx::AudioDevice` used by `vmx::mock::MockVolumeMixer`.
  */
 #pragma once

@@ -38,13 +38,13 @@ digraph TestBoundaries {
         fontcolor="#451a03";
         fontsize=11;
 
-        t_base   [label="AudioSessionTest / AudioDeviceTest /\nVolumeMixerTest / ConcurrencyStressTest\n(via Fake* + Mock* + flushDispatcher())", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
+        t_base   [label="AudioSessionTest / AudioDeviceTest /\nVolumeMixerTest / PeakRateTest /\nMockVolumeMixerTest / FakeVolumeMixerTest /\nConcurrencyStressTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
         t_infra  [label="NotificationDispatcherTest\nPeriodicWorkThreadTest\nLogTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
-        t_algos  [label="AudioDspTest\nProcessDeviceTrackerTest\nSessionStateCacheTest\nVolumeMemoryTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
+        t_algos  [label="AudioDspTest / ProcessDeviceTrackerTest\nSessionStateCacheTest / VolumeMemoryTest\nSystemSoundsTest / MacOSProcessPolicyTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
 
-        p_base   [label="Production Base Classes & ObserverUtils\nVolumeMixer / AudioDevice / AudioSession\nfloatNearlyEqual(1e-4f) + weak_ptr pruning", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
+        p_base   [label="Production Base Classes, Peak Routing & vmx::mock\nVolumeMixer / AudioDevice / AudioSession / PeakRate\nPeakRouter / PeakSink / ObserverUtils / Mock* & Fake*", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
         p_infra  [label="Production Core Runtime\nNotificationDispatcher (FIFO singleton)\nPeriodicWorkThread (0ms / steady_clock)\nLog (lock-free fast path)", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
-        p_algos  [label="Extracted Backend Logic (Humble Objects)\nAudioDsp (real-time gain ramp & upmix)\nProcessDeviceTracker (macOS pause retention)\nSessionStateCache (PID + appKey persistence)\nAppVolumeStore / VolumeMemory (volume file)", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+        p_algos  [label="Extracted Backend Logic (Humble Objects)\nAudioDsp / ProcessDeviceTracker / SessionStateCache\nAppVolumeStore & VolumeMemory\nSystemSounds / MacOSProcessPolicy", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
 
         t_base -> p_base [label="verifies"];
         t_infra -> p_infra [label="verifies"];
@@ -154,6 +154,7 @@ per-test timeout. The downstream install test is labeled `packaging` with a 120-
 | **AudioDsp** | `tests/AudioDspTest.cpp` | `AudioDsp` (backing `MacOSProcessTap` RT IOProc) | `stepGain()` linear ramping & exact target snapping, `measurePeak()` across planar and interleaved buffers, mono-to-stereo upmix, smooth ramp to mute, interleaved &harr; planar layout conversions |
 | **ProcessDeviceTracker** | `tests/ProcessDeviceTrackerTest.cpp` | `ProcessDeviceTracker` (backing `MacOSVolumeMixer`) | Ignoring idle never-attached processes, retaining last-known device on pause/detach, dropping exited processes (even if ID later reappears), migrating retained paused processes when default device changes while leaving non-default pinned processes intact, pruning unplugged non-default devices, explicit output device switching, pinned processes (always present on their pinned device while idle, following the devices they actually use while playing, ignored when pinned to an unknown device) |
 | **SystemSounds** | `tests/SystemSoundsTest.cpp` | `isMacOSSystemSoundsProcess()` (backing `MacOSVolumeMixer` and `MacOSAudioSession`) | Recognizing `systemsoundserverd` by executable path, bare name or bundle ID, and not matching other processes or look-alike names |
+| **MacOSProcessPolicy** | `tests/MacOSProcessPolicyTest.cpp` | `isMacOSWebKitHelperProcess()`, `isMacOSTransientSystemProcess()`, `resolveMacOSProcessIdentity()` (backing `MacOSVolumeMixer` and `MacOSAudioSession`) | Transient built-in daemon/CoreServices classification (all 9 path prefixes including active & staged `Incoming/OS` Cryptex roots, `CoreServices/Applications/` carve-out, 17 bundle-ID fallbacks, `systemsoundserverd` exclusion), WebKit XPC helper detection & responsible host `.app` attribution, and identity fallback chain |
 | **SessionStateCache** | `tests/SessionStateCacheTest.cpp` | `SessionStateCache` (backing `MacOSAudioSession`) | Default `{1.0f, false}` fallback, PID precedence over `appKey` fallback, `appKey` restore for new PIDs, independent volume vs. mute updates preserving the other field, multi-threaded concurrent read/write safety |
 | **Log** | `tests/LogTest.cpp` | `Log`, `ObserverUtils`, `MacOSAudioSession` (`__APPLE__`) | Delivery to registered `LogHandler`, clearing via `nullptr`, swallowing exceptions from user handlers, `Error` logging on throwing observers, `Info` logging on null observer registration, and (on macOS) `MacOSAudioSession(kAudioObjectUnknown)` tap-unavailable fallback to `ControlCapability::Unsupported` |
 | **ConcurrencyStress** | `tests/ConcurrencyStressTest.cpp` | `VolumeMixer`, `AudioDevice`, `AudioSession`, `NotificationDispatcher`, `ObserverUtils` | Parallel writer/reader/ephemeral-observer-churn contention on `AudioSession` and parallel mixer/device/session topology churn (primary target for TSan and ASan+UBSan) |
@@ -202,8 +203,8 @@ ctest --test-dir build/dev -L packaging --output-on-failure
 
 ## 4. Continuous Integration & Delivery (GitHub Actions)
 
-Three GitHub Actions workflows automate cross-platform verification, sanitizer analysis, hosted
-documentation generation, and source release packaging:
+Four GitHub Actions workflows automate cross-platform verification, sanitizer analysis, runner
+recovery, hosted documentation generation, and source release packaging:
 
 @dot "GitHub Actions CI/CD verification and publishing pipelines"
 digraph CiCdPipelines {
@@ -229,6 +230,17 @@ digraph CiCdPipelines {
 
         ci_mat [label="build-and-test Matrix\nubuntu-latest | macos-latest | windows-latest\nRelease build (-Werror / /WX)\nExamples + Unit Tests + Consumer Smoke", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
         ci_san [label="sanitizers Matrix (ubuntu-latest)\nPreset: asan (ASan + UBSan)\nPreset: tsan (ThreadSanitizer)\nRuns full unit + ConcurrencyStressTest", fillcolor="#fee2e2", color="#b91c1c", fontcolor="#7f1d1d"];
+    }
+
+    subgraph cluster_rerun {
+        label=".github/workflows/rerun-unacquired.yml";
+        style="rounded,filled";
+        fillcolor="#fffaf5";
+        color="#b84a14";
+        fontcolor="#431407";
+        fontsize=10;
+
+        ci_rerun [label="workflow_run (CI failed / cancelled)\nrerun_unacquired.py\nRetries at most twice if a job\nwas never acquired by a runner", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
     }
 
     subgraph cluster_docs {
@@ -259,6 +271,7 @@ digraph CiCdPipelines {
     trigger_pr -> ci_mat;
     trigger_pr -> ci_san;
     trigger_pr -> docs_build;
+    ci_mat -> ci_rerun [style=dashed, label="unacquired runner"];
     trigger_rel -> rel_pkg;
 }
 @enddot
@@ -269,8 +282,8 @@ Triggered on pushes to `main`, pull requests targeting `main`, and manual `workf
 - **`build-and-test` matrix (`ubuntu-latest`, `macos-latest`, `windows-latest`)**:
   - Configures with `-DCMAKE_BUILD_TYPE=Release`, `VMX_BUILD_EXAMPLES=ON`, `VMX_BUILD_TESTS=ON`,
     and `VMX_INSTALL=ON`.
-  - Builds the library (`vmx::core`), FTXUI example application, and GoogleTest suite with strict
-    warnings-as-errors enabled.
+  - Builds the libraries (`vmx::core` and `vmx::mock`), the FTXUI example application (on macOS
+    and Windows), and the GoogleTest suite with strict warnings-as-errors enabled.
   - Runs all `unit` tests and the `Packaging.FindPackageConsumerSmoke` install/consume verification
     via `ctest`.
 - **`sanitizers` matrix (`asan`, `tsan` on `ubuntu-latest`)**:

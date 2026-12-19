@@ -28,12 +28,14 @@ namespace vmx
  * `AudioDeviceIOProc` backed by `vmx::dsp::applyRampedGain()`.
  *
  * Key architectural details:
- * - **Safe TCC passive-to-active promotion**: Taps start in passive `CATapUnmuted` mode until
- *   non-zero audio is observed by any tap in the host process (`isProcessAuthorized()`), then
- *   wake the recovery GCD queue via a lock-free `DISPATCH_SOURCE_TYPE_DATA_OR` (`__unsafe_unretained`
- *   under ARC) and promote in-place via `kAudioTapPropertyDescription` (falling back to tap
- *   restart) to `CATapMutedWhenTapped`. Once authorized, taps remain in `CATapMutedWhenTapped`
- *   even at 100% volume to avoid audio-path handoff clicks.
+ * - **Safe TCC passive-to-active promotion & monitor-only mode**: Control taps start in passive
+ *   `CATapUnmuted` mode until non-zero audio is observed by any tap in the host process
+ *   (`isProcessAuthorized()`), then wake the recovery GCD queue via a lock-free
+ *   `DISPATCH_SOURCE_TYPE_DATA_OR` (`__unsafe_unretained` under ARC) and promote in-place via
+ *   `kAudioTapPropertyDescription` (falling back to tap restart) to `CATapMutedWhenTapped`.
+ *   Once authorized, control taps remain in `CATapMutedWhenTapped` even at 100% volume to avoid
+ *   audio-path handoff clicks. Taps created with `bMonitorOnly = true` (used for hidden transient
+ *   system processes) remain permanently in passive `CATapUnmuted` mode for peak metering only.
  * - **Combo interface buffer alignment**: Computes `m_tapInputBufferOffset` from the target
  *   device's hardware input buffer count so hardware inputs are skipped before reading tap PCM.
  * - **Automatic configuration recovery & two-stage teardown drain**: Listeners on target and
@@ -80,7 +82,7 @@ public: /* Methods */
     /** @brief Sets the mute flag (ramped smoothly to/from `0.0f` on the IO thread). */
     void setMute(bool bMuted);
 
-    /** @brief Atomically reads and resets the maximum post-gain peak observed since the last call. */
+    /** @brief Atomically reads and resets the maximum peak observed since the last call (post-gain when active, raw input in passive/monitor-only mode). */
     float consumePeak();
 
     /** @brief Returns true if the CoreAudio aggregate IOProc is currently running. */

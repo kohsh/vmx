@@ -11,7 +11,8 @@
  * @defgroup internal_core Core Infrastructure
  * @ingroup internal_impl
  * @brief Platform-independent internal building blocks: async FIFO dispatch, observer
- *        deduplication, periodic polling, real-time DSP, session caching, and process tracking.
+ *        deduplication, peak routing, periodic polling, real-time DSP, session caching,
+ *        volume memory, process tracking, and macOS process classification/identity policy.
  *
  * Components in this module follow the "Humble Object" pattern: stateful logic, DSP math,
  * and synchronization primitives are isolated from OS APIs so they can be exhaustively
@@ -28,8 +29,10 @@
  *
  * Adapts CoreAudio's low-level HAL and TCC-gated Process Taps onto the `vmx` object model
  * via detached HAL run-loop delivery, serial GCD queues, 3-tier volume/mute fallbacks,
- * synthetic device peak aggregation, `ProcessDeviceTracker` pause retention,
- * `SessionStateCache` persistence, and real-time `AudioDeviceIOProc` gain ramping.
+ * synthetic device peak aggregation (including hidden monitor-only taps for transient
+ * system processes), `ProcessDeviceTracker` pause retention and System Sounds pinning,
+ * WebKit XPC host attribution, `SessionStateCache` and `VolumeMemory` persistence, and
+ * real-time `AudioDeviceIOProc` gain ramping.
  *
  * @see @ref macos_architecture
  */

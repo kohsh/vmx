@@ -172,7 +172,11 @@ protected: /* Methods */
      * @brief State-update helpers intended for platform backends and test doubles.
      *
      * Each `update*()` helper updates cached state under lock and, when the value
-     * changed, dispatches the corresponding observer notification asynchronously.
+     * changed, dispatches the corresponding `AudioSession::Observer` notification
+     * asynchronously—except `updatePeakSample()` (which forwards to the owning
+     * `VolumeMixer`'s `PeakSink` for per-observer `PeakRate` delivery) and
+     * `updateProcessId()` / `updateSystemSounds()` (which update cached fields
+     * without emitting an observer callback).
      * @{
      */
     /** @brief Updates the cached display name and notifies observers if changed. */

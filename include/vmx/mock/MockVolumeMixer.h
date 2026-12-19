@@ -33,7 +33,9 @@ class MockAudioSession;
 class MockVolumeMixer final : public vmx::VolumeMixer
 {
   public:
+    /** @brief Creates the synthetic devices and sessions and starts the paused animation thread. */
     MockVolumeMixer();
+    /** @brief Stops the animation thread and releases the synthetic devices and sessions. */
     ~MockVolumeMixer() override;
 
     MockVolumeMixer(const MockVolumeMixer &)            = delete;

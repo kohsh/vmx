@@ -101,7 +101,7 @@ public: /* Friends */
 };
 
 /**
- * @brief COM `IAudioSessionEvents` observer monitoring session expiration/disconnection for teardown.
+ * @brief COM `IAudioSessionEvents` observer monitoring `AudioSessionStateExpired` for teardown.
  * @ingroup internal_windows
  */
 class CAudioSessionLifetimeObserver : public IAudioSessionEvents

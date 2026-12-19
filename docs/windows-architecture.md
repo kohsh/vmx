@@ -349,6 +349,9 @@ digraph WindowsDisplayName {
 - **Control capability**: Because Windows requires no interactive OS capture permission for WASAPI
   session control, `WindowsAudioSession` immediately publishes
   `AudioSession::ControlCapability::Full` upon construction.
+- **Volume memory (`VolumeMixerOptions::volumeMemoryFile`)**: Deliberately ignored by
+  `WindowsVolumeMixer`. Windows' audio engine already persists per-application volumes natively
+  across runs, so `volumeMemoryError()` always returns an empty string on Windows.
 
 ---
 

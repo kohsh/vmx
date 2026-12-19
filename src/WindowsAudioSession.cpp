@@ -508,8 +508,8 @@ CAudioSessionEvents::OnSessionDisconnected
     AudioSessionDisconnectReason DisconnectReason
 )
 {
-    // Ignoring for now. Letting the device's individual lifetime observers use
-    // this for session cleanup.
+    // Ignored: session teardown is driven by AudioSessionStateExpired in
+    // CAudioSessionLifetimeObserver::OnStateChanged().
     (void)DisconnectReason;
     return S_OK;
 }

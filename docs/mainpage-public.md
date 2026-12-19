@@ -20,6 +20,10 @@ monitoring and controlling master and per-application audio sessions, and sampli
     <span class="vmx-nav-card-title">Public API Reference</span>
     <span class="vmx-nav-card-desc">Stable headers, classes, observer interfaces, and logging hooks under <code>&lt;vmx/*.h&gt;</code>.</span>
   </a>
+  <a class="vmx-nav-card" href="group__mock__api.html">
+    <span class="vmx-nav-card-title">Mock &amp; Fake Mixers</span>
+    <span class="vmx-nav-card-desc">Hardware-free <code>MockVolumeMixer</code> and deterministic <code>Fake*</code> test doubles under <code>&lt;vmx/mock/*.h&gt;</code>.</span>
+  </a>
   <a class="vmx-nav-card" href="testing_and_ci.html">
     <span class="vmx-nav-card-title">Testing Boundaries &amp; CI</span>
     <span class="vmx-nav-card-desc">Unit test boundaries, ASan/UBSan/TSan presets, packaging smoke test, and GitHub Actions workflows.</span>
@@ -46,10 +50,10 @@ digraph PublicApiModel {
     node [shape=box, style="rounded,filled", fontname="Helvetica,Arial,sans-serif", fontsize=10, penwidth=1.3];
     edge [fontname="Helvetica,Arial,sans-serif", fontsize=9, color="#4b5563"];
 
-    app     [label="Your Application\nCalls vmx::createVolumeMixer()\nOwns unique_ptr<VolumeMixer>", fillcolor="#f8fafc", color="#334155", fontcolor="#0f172a"];
-    mixer   [label="vmx::VolumeMixer\ngetDevices() -> map<id, weak_ptr>\naddObserver(obs, notifyNow, PeakRate)\nsetPeakRate() / removeObserver()", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
+    app     [label="Your Application\nCalls vmx::createVolumeMixer(options)\nOwns unique_ptr<VolumeMixer>", fillcolor="#f8fafc", color="#334155", fontcolor="#0f172a"];
+    mixer   [label="vmx::VolumeMixer\ngetDevices() -> map<id, weak_ptr>\naddObserver(obs, notifyNow, PeakRate)\nsetPeakRate() / activePeakRate()\nvolumeMemoryError() / removeObserver()", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
     device  [label="vmx::AudioDevice\ngetName() / isDefault() / getState()\ngetVolume() / isMuted() / getPeak()\nchangeVolume() / changeMute()\ngetSessions() -> map<id, weak_ptr>", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
-    session [label="vmx::AudioSession\ngetName() / getProcessId() / getState()\ngetVolume() / isMuted() / getPeak()\ngetControlCapability() / canControlVolume()\nchangeVolume() / changeMute()", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
+    session [label="vmx::AudioSession\ngetName() / getIconPath() / getProcessId()\nisSystemSounds() / getState()\ngetVolume() / isMuted() / getPeak()\ngetControlCapability() / canControlVolume()\nchangeVolume() / changeMute()", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
     obs     [label="User Observers\nVolumeMixer::Observer\nAudioDevice::Observer\nAudioSession::Observer\n(Held via weak_ptr; FIFO async)", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
     log     [label="vmx::setLogHandler()\nOptional diagnostic sink\n(Debug / Info / Warning / Error)", fillcolor="#ecfdf5", color="#047857", fontcolor="#064e3b"];
 
@@ -93,7 +97,6 @@ The `vmx::mock` target adds mixers that need no audio hardware (see @ref mock_ap
 
 ```cpp
 #include <vmx/VolumeMixer.h>
-#include <chrono>
 #include <iostream>
 
 int main()
@@ -184,6 +187,8 @@ target_link_libraries(your_target PRIVATE vmx::core)
 ```cmake
 find_package(vmx CONFIG REQUIRED)
 target_link_libraries(your_target PRIVATE vmx::core)
+# For the mock and fake mixers, list vmx::mock first:
+# target_link_libraries(your_target PRIVATE vmx::mock vmx::core)
 ```
 
 ---

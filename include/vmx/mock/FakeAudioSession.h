@@ -31,6 +31,7 @@ namespace vmx::mock
 class FakeAudioSession final : public vmx::AudioSession
 {
   public:
+    /** @brief Constructs an active fake session with initial name, PID, volume, mute, and control capability. */
     FakeAudioSession(
         std::string       name,
         uint32_t          pid,
@@ -47,6 +48,7 @@ class FakeAudioSession final : public vmx::AudioSession
         updateControlCapability(capability);
     }
 
+    /** @brief Applies @p volume immediately unless setFailBackend(true) is set. */
     bool changeVolume(
         float volume
     ) override
@@ -59,6 +61,7 @@ class FakeAudioSession final : public vmx::AudioSession
         return true;
     }
 
+    /** @brief Applies @p bMuted immediately unless setFailBackend(true) is set. */
     bool changeMute(
         bool bMuted
     ) override
@@ -71,6 +74,7 @@ class FakeAudioSession final : public vmx::AudioSession
         return true;
     }
 
+    /** @brief Configures whether changeVolume() and changeMute() refuse changes and return false. */
     void setFailBackend(
         bool bFail
     )
@@ -78,6 +82,7 @@ class FakeAudioSession final : public vmx::AudioSession
         m_bFailBackend.store(bFail, std::memory_order_release);
     }
 
+    /** @brief Publishes a display name change to observers. */
     void emitName(
         std::string name
     )
@@ -85,6 +90,7 @@ class FakeAudioSession final : public vmx::AudioSession
         updateName(std::move(name));
     }
 
+    /** @brief Publishes an icon path change to observers. */
     void emitIconPath(
         std::string iconPath
     )
@@ -92,6 +98,7 @@ class FakeAudioSession final : public vmx::AudioSession
         updateIconPath(std::move(iconPath));
     }
 
+    /** @brief Updates whether this fake session represents OS system sounds. */
     void emitSystemSounds(
         bool bSystemSounds
     )
@@ -99,6 +106,7 @@ class FakeAudioSession final : public vmx::AudioSession
         updateSystemSounds(bSystemSounds);
     }
 
+    /** @brief Publishes a playback state change to observers. */
     void emitState(
         State state
     )
@@ -106,6 +114,7 @@ class FakeAudioSession final : public vmx::AudioSession
         updateState(state);
     }
 
+    /** @brief Publishes a session volume change to observers. */
     void emitVolume(
         float volume
     )
@@ -113,6 +122,7 @@ class FakeAudioSession final : public vmx::AudioSession
         updateVolume(volume);
     }
 
+    /** @brief Publishes a session mute state change to observers. */
     void emitMute(
         bool bMuted
     )
@@ -120,6 +130,7 @@ class FakeAudioSession final : public vmx::AudioSession
         updateMute(bMuted);
     }
 
+    /** @brief Publishes a session peak sample through the owning device and mixer's PeakRouter. */
     void emitPeak(
         float peak
     )
@@ -127,6 +138,7 @@ class FakeAudioSession final : public vmx::AudioSession
         updatePeakSample(peak);
     }
 
+    /** @brief Publishes a control capability change to observers. */
     void emitControlCapability(
         ControlCapability cap
     )

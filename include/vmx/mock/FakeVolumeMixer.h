@@ -34,18 +34,26 @@ namespace vmx::mock
 class FakeVolumeMixer final : public vmx::VolumeMixer
 {
   public:
+    /** @brief Returns the most recent peak sampling period requested by the base mixer. */
     [[nodiscard]] std::chrono::milliseconds lastPeakSamplingPeriod() const
     {
         const std::scoped_lock lock(m_mutex);
         return m_peakPeriod;
     }
 
+    /** @brief Returns how many times setPeakSamplingPeriod() has been called. */
     [[nodiscard]] int peakSamplingSetCount() const
     {
         const std::scoped_lock lock(m_mutex);
         return m_peakSetCount;
     }
 
+    /**
+     * @brief Waits until lastPeakSamplingPeriod() equals @p expected or @p timeout elapses.
+     * @param expected Target peak sampling period.
+     * @param timeout  Maximum time to wait.
+     * @return true if @p expected was observed before @p timeout.
+     */
     [[nodiscard]] bool waitPeakSamplingPeriod(
         std::chrono::milliseconds expected,
         std::chrono::milliseconds timeout = std::chrono::milliseconds(2000)
@@ -57,6 +65,7 @@ class FakeVolumeMixer final : public vmx::VolumeMixer
         );
     }
 
+    /** @brief Registers @p pDevice under @p deviceId and notifies mixer observers. */
     void addFakeDevice(
         const std::string               &deviceId,
         std::shared_ptr<FakeAudioDevice> pDevice
@@ -65,6 +74,7 @@ class FakeVolumeMixer final : public vmx::VolumeMixer
         addDevice(deviceId, std::move(pDevice));
     }
 
+    /** @brief Removes the device identified by @p deviceId and notifies mixer observers. */
     void removeFakeDevice(
         const std::string &deviceId
     )
