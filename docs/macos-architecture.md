@@ -36,13 +36,17 @@ digraph MacOSComposition {
 
         m_mixer   [label="MacOSVolumeMixer\nm_devicesByAudioId\nm_trackedProcessObjects\nm_bDestroyed (atomic)", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
         m_q_mix   [label="Serial GCD Queue\ncom.vmx.macos.mixer\n(System + Process listeners)", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
-        m_tracker [label="ProcessDeviceTracker\nRetains paused bindings\nMigrates on default change", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
-        m_cache   [label="SessionStateCache (shared_ptr)\nPID -> bundleId fallback\nvolume / mute persistence", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+        m_tracker [label="ProcessDeviceTracker\nRetains paused bindings\nMigrates on default change\npinnedProcesses (System Sounds)", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+        m_cache   [label="SessionStateCache (shared_ptr)\nPID -> m_cacheKey fallback\nvolume / mute persistence", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+        m_vmem    [label="VolumeMemory (optional)\nAppVolumeStore file\nremembered across runs", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+        m_policy  [label="MacOSProcessPolicy &\nSystemSounds\ntransient filter & WebKit host", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
         m_poll    [label="PeriodicWorkThread\nCalls device->peakSample()", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
 
         m_mixer -> m_q_mix;
         m_mixer -> m_tracker;
         m_mixer -> m_cache;
+        m_mixer -> m_vmem;
+        m_mixer -> m_policy;
         m_mixer -> m_poll;
     }
 
@@ -54,7 +58,7 @@ digraph MacOSComposition {
         fontcolor="#431407";
         fontsize=11;
 
-        m_dev   [label="MacOSAudioDevice\nAudioDeviceID + persistent UID\nm_sessions shadow map\nm_cachedVolume / m_cachedMuted", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
+        m_dev   [label="MacOSAudioDevice\nAudioDeviceID + persistent UID\nm_sessions + m_peakOnlyTaps\nm_cachedVolume / m_cachedMuted", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
         m_q_dev [label="Serial GCD Queue\ncom.vmx.macos.device\n(Name/Alive/Jack/Vol/Mute)", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
 
         m_dev -> m_q_dev;
@@ -68,7 +72,7 @@ digraph MacOSComposition {
         fontcolor="#431407";
         fontsize=11;
 
-        m_sess   [label="MacOSAudioSession\nAudioObjectID + PID + BundleID\nresolveProcessName() (.app path)\nControlCapability state", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
+        m_sess   [label="MacOSAudioSession\nAudioObjectID + PID + m_cacheKey\nresolveMacOSProcessIdentity()\nisMacOSSystemSoundsProcess()\nControlCapability state", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
         m_q_sess [label="Serial GCD Queue\ncom.vmx.macos.session\n(IsRunningOutput / IsRunning)", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
 
         m_sess -> m_q_sess;
@@ -82,7 +86,7 @@ digraph MacOSComposition {
         fontcolor="#7f1d1d";
         fontsize=11;
 
-        m_tap_ctl [label="Tap Lifecycle Controller\nm_lifecycleMutex\nCATapDescription (tapId)\nPrivate Aggregate Device", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
+        m_tap_ctl [label="Tap Lifecycle Controller\nm_lifecycleMutex\nCATapDescription (tapId)\nPrivate Aggregate Device\n(active or bMonitorOnly)", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
         m_q_rec   [label="RecoveryState GCD Queue\ncom.vmx.macos.tap-recovery\nDISPATCH_SOURCE_TYPE_DATA_OR", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
         m_ioproc  [label="Real-Time AudioDeviceIOProc\n(noexcept, lock-free, alloc-free)\ndsp::applyRampedGain() / measurePeak()\natomic peakAccumulator", fillcolor="#fee2e2", color="#b91c1c", fontcolor="#7f1d1d"];
 
@@ -91,12 +95,15 @@ digraph MacOSComposition {
         m_ioproc -> m_q_rec [label="dispatch_source_merge_data()\n(__unsafe_unretained)", style=dashed, color="#b91c1c"];
     }
 
-    hal [label="macOS CoreAudio HAL & Frameworks\nkAudioObjectSystemObject (RunLoop = nullptr)\nAudioHardwareCreateProcessTap / AggregateDevice\nlibproc (proc_pidpath)", style="filled,dashed", fillcolor="#f3f4f6", color="#4b5563", fontcolor="#1f2937"];
+    hal [label="macOS CoreAudio HAL & Frameworks\nkAudioObjectSystemObject (RunLoop = nullptr)\nAudioHardwareCreateProcessTap / AggregateDevice\nlibproc (proc_pidpath)\nresponsibility_get_pid_responsible_for_pid", style="filled,dashed", fillcolor="#f3f4f6", color="#4b5563", fontcolor="#1f2937"];
 
     m_mixer -> m_dev [label="owns via addDevice()\n& m_devicesByAudioId"];
     m_dev -> m_sess [label="syncSessions()\naddSession()"];
+    m_dev -> m_tap_ctl [style=dashed, label="syncPeakOnlyTaps()\n(bMonitorOnly = true)"];
     m_sess -> m_tap_ctl [label="unique_ptr\nsetVolume/setMute/consumePeak"];
-    m_sess -> m_cache [style=dotted, label="lookup / persist"];
+    m_sess -> m_cache [style=dotted, label="find / persist"];
+    m_sess -> m_vmem [style=dotted, label="recall / remember"];
+    m_sess -> m_policy [style=dotted, label="identity / System Sounds"];
     m_tap_ctl -> hal;
     m_q_mix -> hal [dir=back, label="HAL events"];
     m_q_dev -> hal [dir=back, label="device props"];
@@ -294,19 +301,27 @@ Key invariants enforced by `ProcessDeviceTracker::resolve()`:
 - **Transient built-in system processes stay hidden from the session list**: Built-in macOS
   background daemons and CoreServices agents (e.g. `PowerChime`, `NotificationCenter`,
   `ControlCenter`, `avconferenced`, `heard`, `QuickLookUIService`, Siri/speech daemons) are
-  classified by `vmx::isMacOSTransientSystemProcess()` in `src/MacOSProcessPolicy.h` and excluded
-  from `ProcessDeviceTracker` and `AudioDevice::getSessions()`. While one is actively outputting
-  (`kAudioProcessPropertyIsRunningOutput != 0` on a known device), `MacOSAudioDevice::syncPeakOnlyTaps()`
-  attaches a passive `CATapUnmuted` monitor-only `MacOSProcessTap` so its audio still shows up on
-  the device's peak meter; as soon as output stops, the tap is dropped immediately.
+  classified by `vmx::isMacOSTransientSystemProcess()` in `src/MacOSProcessPolicy.h` (matching 9
+  system executable path prefixes—including both active and staged `Incoming/OS` Cryptex roots—with
+  a carve-out for user-launched utilities under `/System/Library/CoreServices/Applications/`, plus
+  17 bundle-ID fallbacks when `proc_pidpath()` is unavailable) and excluded from
+  `ProcessDeviceTracker` and `AudioDevice::getSessions()`. `MacOSVolumeMixer` listens to both
+  `kAudioProcessPropertyDevices` and `kAudioProcessPropertyIsRunningOutput` on tracked process
+  objects: while a transient process is actively outputting (`kAudioProcessPropertyIsRunningOutput
+  != 0`) on a known device, `MacOSAudioDevice::syncPeakOnlyTaps()` attaches a passive
+  `CATapUnmuted` monitor-only `MacOSProcessTap` (`bMonitorOnly = true`) so its audio still shows up
+  on the device's peak meter; as soon as output stops, the tap is dropped immediately.
 
 ### Cross-Session Settings Persistence (`SessionStateCache`)
 Because CoreAudio has no OS-side per-app mixer database, `MacOSVolumeMixer` owns a shared
 `std::shared_ptr<SessionStateCache>` passed to every `MacOSAudioDevice` and `MacOSAudioSession`:
 
-- **Two-tier lookup**: `lookup(pid, bundleId)` checks exact `pid` first (distinguishing multiple
-  helper processes sharing a bundle ID, e.g., browser renderer processes), falls back to `bundleId`
-  (restoring user preferences if an app restarts with a new PID), and defaults to `{1.0f, false}`.
+- **Two-tier lookup (`find()` + `VolumeMemory` fallback)**: `find(cachePid, m_cacheKey)` checks the
+  effective process ID first (for WebKit helpers, `cachePid` is `0` so helpers are keyed by their
+  owning host app's `m_cacheKey`—its `.app` path or name—rather than colliding under
+  `com.apple.WebKit.GPU`), falls back to `m_cacheKey` (bundle ID for normal apps, host app key for
+  WebKit helpers), then checks `VolumeMemory::recall()` if configured, and finally defaults to
+  `{1.0f, false}`.
 - **Zero-leak initialization**: `MacOSAudioSession` queries `SessionStateCache` *before* calling
   `MacOSProcessTap::create()` and passes `initialSettings.volume` and `initialSettings.bMuted`
   directly into the tap constructor. When the process is already TCC-authorized, the tap starts
@@ -388,9 +403,11 @@ digraph MacOSTccStateMachine {
     node [shape=box, style="rounded,filled", fontname="Helvetica,Arial,sans-serif", fontsize=10, penwidth=1.3];
     edge [fontname="Helvetica,Arial,sans-serif", fontsize=9, color="#4b5563"];
 
-    start [label="MacOSProcessTap::create()\nCheck g_bProcessAudioCaptureAuthorized", shape=diamond, fillcolor="#f8fafc", color="#334155", fontcolor="#0f172a"];
+    start [label="MacOSProcessTap::create()\nCheck bMonitorOnly &\ng_bProcessAudioCaptureAuthorized", shape=diamond, fillcolor="#f8fafc", color="#334155", fontcolor="#0f172a"];
 
     unsupported [label="ControlCapability::Unsupported\n(macOS < 14.2 or tap/aggregate\ncreation failed -> read-only session)", fillcolor="#f3f4f6", color="#4b5563", fontcolor="#1f2937"];
+
+    monitor [label="Monitor-Only Mode (Permanent)\nbMonitorOnly = true | CATapUnmuted\nIOProc: zero output + measurePeak(in)\n(Peak-only tap for transient processes;\nnever promotes or intercepts audio)", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
 
     passive [label="Passive Probe Mode\nCATapUnmuted | m_bPassthroughActive = false\nControlCapability::PendingAuthorization\nIOProc: zero output + measurePeak(in)\n(App plays normally; never silenced!)", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
 
@@ -398,6 +415,7 @@ digraph MacOSTccStateMachine {
 
     active [label="Active Interception Mode (Permanent)\nCATapMutedWhenTapped | m_bPassthroughActive = true\nControlCapability::Full\nIOProc: dsp::applyRampedGain(in -> out)\nStays active across 0%..100% and pauses", fillcolor="#ecfdf5", color="#047857", fontcolor="#064e3b"];
 
+    start -> monitor [label="bMonitorOnly = true"];
     start -> active [label="already authorized\n(start directly muted-when-tapped)"];
     start -> passive [label="not yet observed\n(or active start failed)"];
     start -> unsupported [label="startLocked(false)\nfailed"];
@@ -549,4 +567,5 @@ handles this transparently:
 - @ref internal_architecture — Shared core infrastructure, lock hierarchy, and FIFO observer engine
 - @ref windows_architecture — Windows WASAPI / COM backend architecture
 - @ref testing_and_ci — Unit test boundaries (`AudioDspTest`, `ProcessDeviceTrackerTest`,
-  `SessionStateCacheTest`, `LogTest`) backing the macOS implementation
+  `MacOSProcessPolicyTest`, `SystemSoundsTest`, `SessionStateCacheTest`, `VolumeMemoryTest`,
+  `LogTest`) backing the macOS implementation

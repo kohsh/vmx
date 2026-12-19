@@ -31,10 +31,14 @@ namespace vmx
  * @ingroup internal_macos
  *
  * Key architectural adaptations:
- * - **Process metadata fallback**: Uses `proc_pidpath()` to extract `.app` bundle display
- *   names and icon paths, falling back to executable basename, `BundleID` suffix, or `"PID <n>"`.
- * - **Zero-leak persistence**: Queries `SessionStateCache` (PID -> `BundleID` fallback) before
- *   constructing `MacOSProcessTap` so authorized taps start directly at the cached volume/mute.
+ * - **Process metadata & host attribution**: Uses `resolveMacOSProcessIdentity()` to attribute
+ *   WebKit XPC helpers (`com.apple.WebKit.*`) to their owning host `.app` (name, icon, host PID,
+ *   and cache key) via `getResponsibleProcess()`, and extracts `.app` bundle display names/icons
+ *   via `proc_pidpath()`, falling back to executable basename, `BundleID` suffix, or `"PID <n>"`.
+ *   `systemsoundserverd` is recognized via `isMacOSSystemSoundsProcess()` as `"System Sounds"`.
+ * - **Zero-leak persistence**: Queries `SessionStateCache` (PID -> `m_cacheKey` fallback) and
+ *   optional `VolumeMemory` before constructing `MacOSProcessTap` so authorized taps start
+ *   directly at the cached or remembered volume/mute.
  * - **Live TCC capability reporting**: Maps tap availability and authorization into
  *   `AudioSession::ControlCapability` (`PendingAuthorization`, `Full`, or `Unsupported`) and
  *   emits a one-shot diagnostic hint after 8 consecutive active-but-silent peak polls.
@@ -77,7 +81,7 @@ public: /* Virtual Methods */
     /** @brief Unregisters process listeners, drains the GCD queue, and tears down the process tap. */
     virtual ~MacOSAudioSession();
 
-    /** @brief Updates the tap's target gain and persists it in `MacOSSessionStateCache`. */
+    /** @brief Updates the tap's target gain and persists it in `MacOSSessionStateCache` and optional `VolumeMemory`. */
     virtual bool changeVolume(float volume) override;
 
     /** @brief Updates the tap's mute state and persists it in `MacOSSessionStateCache`. */

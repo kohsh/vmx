@@ -37,8 +37,8 @@ namespace vmx
  *   main-element `VolumeScalar` -> per-channel (`1..N`) average/writes, and master mute via
  *   main `Mute` -> per-channel all-muted fallback, with post-write read-back verification.
  * - **Synthesized device peak meter**: CoreAudio output devices lack a native post-mix peak
- *   meter, so `peakSample()` aggregates `max(session->peakSample()) * m_cachedVolume`
- *   (or `0.0f` when `m_cachedMuted` is set).
+ *   meter, so `peakSample()` aggregates `max(session->peakSample(), peakOnlyTap->consumePeak()) *
+ *   m_cachedVolume` (or `0.0f` when `m_cachedMuted` is set).
  * - **Out-of-lock session reconciliation**: `syncSessions()` constructs and tears down
  *   `MacOSAudioSession` instances (and their `MacOSProcessTap` pipelines) outside `m_mutex`
  *   to avoid lock inversions with CoreAudio HAL and GCD teardown barriers.
@@ -88,11 +88,11 @@ public: /* Methods */
      */
     void syncPeakOnlyTaps(const std::set<AudioObjectID> &activeTransientProcessObjectIds);
 
-    /** @brief Samples peak levels across child sessions and updates the aggregate device peak. */
+    /** @brief Samples peak levels across child sessions and hidden peak-only taps and updates the aggregate device peak. */
     void peakSample();
 
 public: /* Virtual Methods */
-    /** @brief Unregisters CoreAudio listeners, drains the GCD queue, and destroys child sessions. */
+    /** @brief Unregisters CoreAudio listeners, drains the GCD queue, and destroys child sessions and peak-only taps. */
     virtual ~MacOSAudioDevice();
 
     /** @brief Applies a clamped master output volume via CoreAudio HAL. */

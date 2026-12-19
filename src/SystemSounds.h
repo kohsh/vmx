@@ -12,19 +12,21 @@
 namespace vmx
 {
 
-/** @brief Display name of the OS system sounds session (alerts, UI sound effects) on every platform. */
+/** @brief Display name of the OS system sounds session (alerts, UI sound effects) on every platform. @ingroup internal_core */
 inline constexpr std::string_view kSystemSoundsName = "System Sounds";
 
 /**
  * @brief Icon for the macOS system sounds session: the System Settings Sound pane's
  *        extension, whose Finder icon is the speaker icon macOS shows for Sound.
  *        `systemsoundserverd` is a daemon without an icon of its own.
+ * @ingroup internal_core
  */
 inline constexpr std::string_view kMacOSSystemSoundsIconPath = "/System/Library/ExtensionKit/Extensions/Sound.appex";
 
 /**
  * @brief Returns true if a CoreAudio process is `systemsoundserverd`, the macOS daemon that
  *        plays alerts and UI sound effects (the counterpart of Windows' System Sounds session).
+ * @ingroup internal_core
  *
  * Platform-independent so `tests/SystemSoundsTest.cpp` checks it on every platform.
  *

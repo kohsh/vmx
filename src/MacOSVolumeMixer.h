@@ -41,8 +41,11 @@ namespace vmx
  *   aggregate devices (`MacOSProcessTap::kAggregateUidPrefix`), restricts enumeration to
  *   output devices (`getOutputChannelCount() > 0`), and excludes the host PID (`getpid()`)
  *   from `kAudioHardwarePropertyProcessObjectList`.
- * - **Pause retention & persistence**: Delegates process-to-device binding resolution to
- *   `ProcessDeviceTracker` and shares a `SessionStateCache` across all devices and sessions.
+ * - **Pause retention, pinning & persistence**: Delegates process-to-device binding resolution to
+ *   `ProcessDeviceTracker` (retaining paused apps and pinning `systemsoundserverd` to the system
+ *   output device), excludes transient built-in system processes from the session list while
+ *   forwarding active ones to `MacOSAudioDevice::syncPeakOnlyTaps()`, and shares a
+ *   `SessionStateCache` (plus optional `VolumeMemory`) across all devices and sessions.
  * - **Out-of-lock lifecycle**: Creates and destroys `MacOSAudioDevice` instances outside
  *   `m_mutex`, and drains the serial GCD queue synchronously during teardown after setting
  *   the atomic `m_bDestroyed` guard.

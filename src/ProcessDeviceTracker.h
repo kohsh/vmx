@@ -25,7 +25,8 @@ namespace vmx
  * playback does not leak unattenuated audio frames.
  *
  * Factored into a platform-independent template header so pause retention,
- * default-device migration, and exit cleanup are verified deterministically in
+ * pinned processes (e.g. `systemsoundserverd` on macOS), default-device
+ * migration, and exit cleanup are verified deterministically in
  * `tests/ProcessDeviceTrackerTest.cpp` across all platforms.
  *
  * @tparam ProcessId Identifier type for audio processes (e.g. `AudioObjectID`).

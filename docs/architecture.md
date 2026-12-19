@@ -58,7 +58,7 @@ digraph VmxComposition {
         fontcolor="#0f2942";
         fontsize=11;
 
-        pub_mixer   [label="VolumeMixer\ncreateVolumeMixer()\nVolumeMixer::Observer", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
+        pub_mixer   [label="VolumeMixer\ncreateVolumeMixer(options)\nVolumeMixerOptions / PeakRate\nVolumeMixer::Observer", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
         pub_device  [label="AudioDevice\nAudioDevice::State\nAudioDevice::Observer", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
         pub_session [label="AudioSession\nState / ControlCapability\nAudioSession::Observer", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
         pub_log     [label="Log\nsetLogHandler()\nlogMessage()", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
@@ -83,6 +83,7 @@ digraph VmxComposition {
         core_cache    [label="SessionStateCache\nPID + appKey\nvolume/mute cache", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
         core_memory   [label="VolumeMemory\nAppVolumeStore file\nsaved after a change", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
         core_peaks    [label="PeakRouter / PeakSink\nfastest rate wins\nper-observer max-hold", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+        core_policy   [label="SystemSounds &\nMacOSProcessPolicy\ntransient filter & WebKit host", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
     }
 
     subgraph cluster_macos {
@@ -93,12 +94,13 @@ digraph VmxComposition {
         fontcolor="#431407";
         fontsize=11;
 
-        mac_mixer   [label="MacOSVolumeMixer\nHAL listeners + GCD", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
-        mac_device  [label="MacOSAudioDevice\nVolume/mute fallbacks\nSynthetic peak", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
+        mac_mixer   [label="MacOSVolumeMixer\nHAL listeners + GCD\nSystem Sounds pinning", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
+        mac_device  [label="MacOSAudioDevice\nVolume/mute fallbacks\nSynthetic peak + m_peakOnlyTaps", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
         mac_session [label="MacOSAudioSession\nProcess metadata\nTCC capability", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
-        mac_tap     [label="MacOSProcessTap (.mm)\nAggregate device + IOProc\nCATapUnmuted -> Muted", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
+        mac_tap     [label="MacOSProcessTap (.mm)\nAggregate device + IOProc\nCATapUnmuted -> Muted / bMonitorOnly", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
 
         mac_mixer -> mac_device -> mac_session -> mac_tap;
+        mac_device -> mac_tap [style=dashed, label="syncPeakOnlyTaps()"];
     }
 
     subgraph cluster_windows {
@@ -132,8 +134,11 @@ digraph VmxComposition {
     mac_mixer -> pub_mixer [style=dashed, arrowhead=onormal, label="inherits"];
     mac_mixer -> core_periodic [style=dotted];
     mac_mixer -> core_tracker [style=dotted];
+    mac_mixer -> core_memory [style=dotted];
+    mac_mixer -> core_policy [style=dotted];
     mac_session -> core_cache [style=dotted];
     mac_session -> core_memory [style=dotted];
+    mac_session -> core_policy [style=dotted];
     mac_tap -> core_dsp [style=dotted];
     mac_tap -> os_mac;
 
@@ -158,11 +163,11 @@ gap.
 | **Output Devices (`VolumeMixer`)** | Flat list of input, output, aggregate, and virtual `AudioDeviceID`s; HAL events require a `CFRunLoop` by default. | Detach `kAudioHardwarePropertyRunLoop` (`nullptr`), filter to `getOutputChannelCount() > 0`, exclude private `com.vmx.tap-aggregate.*` devices. | Mixed `eRender` / `eCapture` endpoints across 4 states (`ACTIVE`, `DISABLED`, `NOTPRESENT`, `UNPLUGGED`). | Initial enum `eRender` + `DEVICE_STATE_ACTIVE`; hot-plug `tryAddRenderDevice()` filters flow/state and removes devices leaving `ACTIVE`. |
 | **Default Device (`isDefault()`)** | Single `kAudioHardwarePropertyDefaultOutputDevice` scalar. | Direct mapping; also drives `ProcessDeviceTracker` paused-process migration. | Three independent roles (`eConsole`, `eMultimedia`, `eCommunications`) per data flow. | Filter strictly to `eRender` + `eConsole` in `GetDefaultAudioEndpoint` and `OnDefaultDeviceChanged`. |
 | **Master Volume & Mute** | Devices vary wildly: `VirtualMainVolume`, element-0 `VolumeScalar`, per-channel `1..N` scalars, or no control at all. | 3-tier read/write fallback hierarchy + per-channel average/all-muted synthesis + read-back verification. | Uniform `IAudioEndpointVolume` scalar (`0.0..1.0`) + mute + `IAudioEndpointVolumeCallback`. | Direct mapping via `SetMasterVolumeLevelScalar` / `SetMute` with `CoInitializer` guard. |
-| **Per-App Volume & Mute** | **No OS per-app volume API.** Only macOS 14.2+ CoreAudio Process Taps (`AudioHardwareCreateProcessTap`). | Private aggregate device + `CATapDescription` + real-time `AudioDeviceIOProc` + `dsp::applyRampedGain()` + `SessionStateCache`. | Native `ISimpleAudioVolume` (`Get/SetMasterVolume`, `Get/SetMute`) on each `IAudioSessionControl`. | Direct mapping; intentionally ignores per-channel volume and grouping-parameter GUIDs. |
-| **Per-App & Device Peak Metering** | **No OS peak meter API** for processes or output devices. | Process peak measured inside tap IOProc via atomic CAS max; device peak synthesized as `max(sessionPeaks) * cachedVolume` (or `0` if muted). | Native `IAudioMeterInformation::GetPeakValue()` on both `IMMDevice` and `IAudioSessionControl`. | Polled directly on `PeriodicWorkThread` (with per-tick `CoInitializer` and throttled error logging). |
-| **Session Lifecycle & Pause Handling** | Pausing playback clears `kAudioProcessPropertyDevices`, detaching the process from its device while alive. | `ProcessDeviceTracker` retains last-known bindings until process exits (keeping taps armed to prevent unattenuated burst on resume). | Sessions transition to `AudioSessionStateExpired`; calling `UnregisterAudioSessionNotification()` inside `OnStateChanged` deadlocks WASAPI. | Dedicated `CAudioSessionLifetimeObserver` + `QueuedWorkThread<std::string>` two-phase dormant teardown off COM threads. |
-| **Permissions (`ControlCapability`)** | Process taps require System Audio Recording (TCC) permission; no non-intrusive sync query, and muting while ungranted silences the app! | Start in passive `CATapUnmuted` (`PendingAuthorization`); promote in-place to `CATapMutedWhenTapped` (`Full`) once non-zero audio is observed. | No special user permission required for session enumeration/control. | Always `ControlCapability::Full` immediately on construction. |
-| **Session Display Name & Icon** | CoreAudio process object only exposes PID and optional `BundleID`. | `proc_pidpath()` extracts `.app` display name & bundle path, falling back to binary basename, `BundleID` suffix, or `"PID <n>"`; `systemsoundserverd` is `"System Sounds"` (`isSystemSounds()`), always present, with the Sound settings icon. | `GetDisplayName()` is often empty or returns an opaque DLL resource string for System Sounds. | System Sounds check &rarr; `OpenProcess` + `QueryFullProcessImageNameW` &rarr; PE `FileDescription` (`Version.lib`) &rarr; exe path &rarr; session ID. |
+| **Per-App Volume & Mute** | **No OS per-app volume API.** Only macOS 14.2+ CoreAudio Process Taps (`AudioHardwareCreateProcessTap`). | Private aggregate device + `CATapDescription` + real-time `AudioDeviceIOProc` + `dsp::applyRampedGain()` + `SessionStateCache` + opt-in `VolumeMemory`. | Native `ISimpleAudioVolume` (`Get/SetMasterVolume`, `Get/SetMute`) on each `IAudioSessionControl`. | Direct mapping; intentionally ignores per-channel volume and grouping-parameter GUIDs (OS persists per-app volume natively). |
+| **Per-App & Device Peak Metering** | **No OS peak meter API** for processes or output devices. | Process peak measured inside tap IOProc via atomic CAS max; device peak synthesized as `max(sessionPeaks, peakOnlyTapPeaks) * cachedVolume` (or `0` if muted). | Native `IAudioMeterInformation::GetPeakValue()` on both `IMMDevice` and `IAudioSessionControl`. | Polled directly on `PeriodicWorkThread` (with per-tick `CoInitializer` and throttled error logging). |
+| **Session Lifecycle & Pause Handling** | Pausing playback clears `kAudioProcessPropertyDevices`, detaching the process from its device while alive; built-in transient system daemons also appear as CoreAudio processes. | `ProcessDeviceTracker` retains last-known bindings until exit and pins `systemsoundserverd` to the system output device; built-in transient system processes are excluded from the session list and given immediate-drop `m_peakOnlyTaps` while outputting. | Sessions transition to `AudioSessionStateExpired`; calling `UnregisterAudioSessionNotification()` inside `OnStateChanged` deadlocks WASAPI. | Dedicated `CAudioSessionLifetimeObserver` + `QueuedWorkThread<std::string>` two-phase dormant teardown off COM threads. |
+| **Permissions (`ControlCapability`)** | Process taps require System Audio Recording (TCC) permission; no non-intrusive sync query, and muting while ungranted silences the app! | Start in passive `CATapUnmuted` (`PendingAuthorization`); promote in-place to `CATapMutedWhenTapped` (`Full`) once non-zero audio is observed (monitor-only taps stay `CATapUnmuted`). | No special user permission required for session enumeration/control. | Always `ControlCapability::Full` immediately on construction. |
+| **Session Display Name & Icon** | CoreAudio process object only exposes PID and optional `BundleID`; Safari / `WKWebView` apps emit audio from shared `WebKit.framework` XPC helpers. | `resolveMacOSProcessIdentity()` attributes WebKit helpers to their responsible host `.app` (name, icon, host PID, cache key), then extracts `.app` name/path via `proc_pidpath()`, falling back to binary basename, `BundleID` suffix, or `"PID <n>"`; `systemsoundserverd` is `"System Sounds"` (`isSystemSounds()`), pinned, with the Sound settings icon. | `GetDisplayName()` is often empty or returns an opaque DLL resource string for System Sounds. | System Sounds check &rarr; `OpenProcess` + `QueryFullProcessImageNameW` &rarr; PE `FileDescription` (`Version.lib`) &rarr; exe path &rarr; session ID. |
 
 ---
 
@@ -178,8 +183,10 @@ Because backends need to call platform-specific methods on their child objects (
 or accessing `WindowsAudioDevice::m_pPropertyStore`), each backend maintains a typed **shadow mirror
 map**:
 
-- **macOS**: `MacOSVolumeMixer::m_devicesByAudioId` (`AudioDeviceID -> shared_ptr<MacOSAudioDevice>`)
-  and `MacOSAudioDevice::m_sessions` (`AudioObjectID -> shared_ptr<MacOSAudioSession>`).
+- **macOS**: `MacOSVolumeMixer::m_devicesByAudioId` (`AudioDeviceID -> shared_ptr<MacOSAudioDevice>`),
+  `MacOSAudioDevice::m_sessions` (`AudioObjectID -> shared_ptr<MacOSAudioSession>`), and
+  `MacOSAudioDevice::m_peakOnlyTaps` (`AudioObjectID -> unique_ptr<MacOSProcessTap>` for hidden
+  monitor-only taps on active transient system processes).
 - **Windows**: `WindowsVolumeMixer::m_audioDevicesMirror` (`deviceId -> shared_ptr<WindowsAudioDevice>`)
   and `WindowsAudioDevice::m_audioSessionsMirror` (`sessionId -> shared_ptr<WindowsAudioSession>`).
 
@@ -208,8 +215,9 @@ callbacks, heavy OS resource teardown, or synchronous thread/queue joins:
    can freely call back into any getter (`getVolume()`, `getDevices()`, etc.) or mutator
    (`changeVolume()`, `addObserver()`, `removeObserver()`) without risking lock-inversion deadlock.
 3. **Construct & destroy OS-backed children outside parent locks**:
-   - In `MacOSVolumeMixer::refreshDevices()`, `MacOSAudioDevice::syncSessions()`, and
-     `WindowsVolumeMixer::tryAddRenderDevice()`, new devices/sessions are constructed **outside**
+   - In `MacOSVolumeMixer::refreshDevices()`, `MacOSAudioDevice::syncSessions()`,
+     `MacOSAudioDevice::syncPeakOnlyTaps()`, and `WindowsVolumeMixer::tryAddRenderDevice()`, new
+     devices/sessions/taps are constructed **outside**
      the parent mutex, inserted via `emplace()`, and any racing duplicate (or removed object) is
      moved into a local vector/pointer and destroyed **after** releasing the mutex. This prevents
      deadlocks when child constructors/destructors register or unregister OS listeners (`AudioObject*`,
@@ -320,8 +328,13 @@ no-op notifications before touching `NotificationDispatcher`:
 
 - **Discrete properties** (name, icon path, state, default flag, mute, `ControlCapability`):
   compared with `std::equal_to<ValueT>{}`.
-- **Normalized floating-point properties** (device/session volume and peak): compared with
-  `detail::floatNearlyEqual(a, b, 1e-4f)`:
+- **Normalized floating-point properties**:
+  - Device/session volume is compared in `detail::updateFieldAndNotify()` with
+    `detail::floatNearlyEqual(a, b, 1e-4f)`.
+  - Device/session peak samples (`updatePeakSample()`) store `m_peak` and forward straight to
+    `m_pPeakSink`, where `detail::PeakRouter::onPeak()` applies the same
+    `detail::floatNearlyEqual(a, b, 1e-4f)` filter independently per subscribed
+    `VolumeMixer::Observer`.
   ```cpp
   if ((a == 0.0f) != (b == 0.0f) || (a == 1.0f) != (b == 1.0f))
   {
