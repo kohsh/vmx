@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- vmx C++ library logo: three audio faders and ++ on a faceted navy hexagon. -->
+  <defs>
+    <linearGradient id="hexBase" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#344780"/>
+      <stop offset="1" stop-color="#22315e"/>
+    </linearGradient>
+    <linearGradient id="hexRight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d2a54"/>
+      <stop offset="1" stop-color="#141e3e"/>
+    </linearGradient>
+    <linearGradient id="hexBottom" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#101833"/>
+      <stop offset="1" stop-color="#090e20"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c7d8ff" stop-opacity="0.40"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#93c5fd" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="level" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#22c55e"/>
+      <stop offset="0.65" stop-color="#84cc16"/>
+      <stop offset="1" stop-color="#facc15"/>
+    </linearGradient>
+    <linearGradient id="knob" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#d7deea"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="180%">
+      <feDropShadow dx="0" dy="9" stdDeviation="11" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+    <filter id="plateShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.30"/>
+    </filter>
+    <clipPath id="hexClip">
+      <path d="M 468.70 91.00 Q 512.00 66.00 555.30 91.00 L 854.95 264.00 Q 898.25 289.00 898.25 339.00 L 898.25 685.00 Q 898.25 735.00 854.95 760.00 L 555.30 933.00 Q 512.00 958.00 468.70 933.00 L 169.05 760.00 Q 125.75 735.00 125.75 685.00 L 125.75 339.00 Q 125.75 289.00 169.05 264.00 Z"/>
+    </clipPath>
+    <clipPath id="t1"><rect x="218" y="290" width="48" height="444" rx="24"/></clipPath>
+    <clipPath id="t2"><rect x="338" y="290" width="48" height="444" rx="24"/></clipPath>
+    <clipPath id="t3"><rect x="458" y="290" width="48" height="444" rx="24"/></clipPath>
+  </defs>
+
+  <!-- Faceted C++ hexagon -->
+  <g filter="url(#plateShadow)">
+    <g clip-path="url(#hexClip)">
+      <rect x="0" y="0" width="1024" height="1024" fill="url(#hexBase)"/>
+      <path d="M 512 512 L 898.25 289.00 L 898.25 735.00 Z" fill="url(#hexRight)"/>
+      <path d="M 512 512 L 898.25 735.00 L 512.00 958.00 L 125.75 735.00 Z" fill="url(#hexBottom)"/>
+    </g>
+    <path d="M 470.43 94.00 Q 512.00 70.00 553.57 94.00 L 853.21 267.00 Q 894.78 291.00 894.78 339.00 L 894.78 685.00 Q 894.78 733.00 853.21 757.00 L 553.57 930.00 Q 512.00 954.00 470.43 930.00 L 170.79 757.00 Q 129.22 733.00 129.22 685.00 L 129.22 339.00 Q 129.22 291.00 170.79 267.00 Z" fill="none" stroke="url(#rim)" stroke-width="8"/>
+  </g>
+
+  <!-- Fader tracks, each with its level filled from the bottom -->
+  <g fill="#060a16">
+    <rect x="218" y="290" width="48" height="444" rx="24"/>
+    <rect x="338" y="290" width="48" height="444" rx="24"/>
+    <rect x="458" y="290" width="48" height="444" rx="24"/>
+  </g>
+  <rect x="218" y="468" width="48" height="266" fill="url(#level)" clip-path="url(#t1)"/>
+  <rect x="338" y="360" width="48" height="374" fill="url(#level)" clip-path="url(#t2)"/>
+  <rect x="458" y="572" width="48" height="162" fill="url(#level)" clip-path="url(#t3)"/>
+
+  <!-- Knobs -->
+  <g filter="url(#shadow)" fill="url(#knob)">
+    <rect x="192" y="442" width="100" height="52" rx="18"/>
+    <rect x="312" y="334" width="100" height="52" rx="18"/>
+    <rect x="432" y="546" width="100" height="52" rx="18"/>
+  </g>
+  <g stroke="#94a3b8" stroke-width="5.5" stroke-linecap="round">
+    <line x1="216" y1="468" x2="268" y2="468"/>
+    <line x1="336" y1="360" x2="388" y2="360"/>
+    <line x1="456" y1="572" x2="508" y2="572"/>
+  </g>
+
+  <!-- C++ ++ mark -->
+  <g fill="url(#knob)" filter="url(#shadow)">
+    <rect x="621.5" y="455.0" width="35" height="114" rx="9"/>
+    <rect x="582.0" y="494.5" width="114" height="35" rx="9"/>
+    <rect x="757.5" y="455.0" width="35" height="114" rx="9"/>
+    <rect x="718.0" y="494.5" width="114" height="35" rx="9"/>
+  </g>
+</svg>

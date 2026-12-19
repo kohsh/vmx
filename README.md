@@ -1,4 +1,4 @@
-# vmx
+# <img src="docs/logo.svg" alt="" width="40" align="top"> vmx
 
 [![CI](https://github.com/kohsh/vmx/actions/workflows/ci.yml/badge.svg)](https://github.com/kohsh/vmx/actions/workflows/ci.yml)
 [![Docs](https://github.com/kohsh/vmx/actions/workflows/docs.yml/badge.svg)](https://kohsh.github.io/vmx/)
