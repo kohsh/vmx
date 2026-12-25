@@ -37,6 +37,10 @@ struct PortableAudioBufferList
     PortableAudioBuffer mBuffers[1];
 };
 
+// Named, since MSVC refuses offsetof in a default argument.
+inline constexpr size_t kBuffersOffset = offsetof(PortableAudioBufferList, mBuffers);
+inline constexpr size_t kChannelsOffset = offsetof(PortableAudioBuffer, mNumberChannels);
+
 /**
  * @brief Validated buffer and channel counts extracted from an `AudioBufferList` byte buffer.
  * @ingroup internal_core
@@ -57,9 +61,9 @@ struct AudioBufferListSummary
 inline std::optional<AudioBufferListSummary> parseAudioBufferList(
     const uint8_t *bytes,
     size_t byteSize,
-    size_t buffersOffset = offsetof(PortableAudioBufferList, mBuffers),
+    size_t buffersOffset = kBuffersOffset,
     size_t bufferStride = sizeof(PortableAudioBuffer),
-    size_t channelsOffsetInBuffer = offsetof(PortableAudioBuffer, mNumberChannels)
+    size_t channelsOffsetInBuffer = kChannelsOffset
 ) noexcept
 {
     if (bytes == nullptr ||
