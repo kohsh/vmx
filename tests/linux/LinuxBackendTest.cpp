@@ -380,7 +380,7 @@ TEST_F(LinuxBackendTest, FollowsAnAppToAnotherDevice)
 
 TEST_F(LinuxBackendTest, MeasuresPeaks)
 {
-    const Player music("first", "--client-name=Peaky");
+    const auto pMusicPlayer = startPlayer("first", "--client-name=Peaky", 100);
     const auto pQuietPlayer = startPlayer("first", "--client-name=Quiet", 50);
     const auto pMusic = waitForSession("first", "Peaky");
     const auto pQuiet = waitForSession("first", "Quiet");
