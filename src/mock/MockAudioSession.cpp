@@ -21,8 +21,10 @@ MockAudioSession::MockAudioSession
     std::string name,
     uint32_t    pid,
     float       vol,
-    bool        bMuted
+    bool        bMuted,
+    float       maxVolume
 )
+    : vmx::AudioSession(maxVolume)
 {
     updateName(std::move(name));
     updateProcessId(pid);
@@ -38,7 +40,7 @@ MockAudioSession::changeVolume
     float volume
 )
 {
-    updateVolume(std::clamp(volume, 0.0F, 1.0F));
+    updateVolume(volume); // clamps to the limit
     return true;
 }
 

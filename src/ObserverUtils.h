@@ -32,15 +32,15 @@ namespace vmx
 namespace detail
 {
 
-/** @brief Sanitizes a volume update: ignores non-finite values, clamps finite values to [0.0, 1.0]. */
+/** @brief Sanitizes a volume update: ignores non-finite values, clamps finite values to [0.0, @p limit]. */
 inline std::optional<float>
-sanitizeVolume(float volume) noexcept
+sanitizeVolume(float volume, float limit = 1.0f) noexcept
 {
     if (!std::isfinite(volume))
     {
         return std::nullopt;
     }
-    volume = std::clamp(volume, 0.0f, 1.0f);
+    volume = std::clamp(volume, 0.0f, limit);
     return (volume == 0.0f) ? 0.0f : volume;
 }
 

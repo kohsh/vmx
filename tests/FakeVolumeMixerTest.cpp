@@ -66,6 +66,29 @@ TEST(FakeVolumeMixerTest, EmitsChangesToObservers)
     flushDispatcher();
 }
 
+TEST(FakeVolumeMixerTest, VolumesStopAtOneUnlessThePlatformGoesHigher)
+{
+    const vmx::mock::FakeVolumeMixer normal;
+    EXPECT_FLOAT_EQ(normal.maxVolume(), 1.0F);
+    vmx::mock::FakeAudioDevice  device("Speakers");
+    vmx::mock::FakeAudioSession session("App", 1U);
+    EXPECT_TRUE(device.changeVolume(1.3F));
+    EXPECT_TRUE(session.changeVolume(1.3F));
+    EXPECT_FLOAT_EQ(device.getVolume(), 1.0F);
+    EXPECT_FLOAT_EQ(session.getVolume(), 1.0F);
+
+    const vmx::mock::FakeVolumeMixer loud(1.5F);
+    EXPECT_FLOAT_EQ(loud.maxVolume(), 1.5F);
+    vmx::mock::FakeAudioDevice  loudDevice("Speakers", true, 1.2F, false, loud.maxVolume());
+    vmx::mock::FakeAudioSession loudSession("App", 1U, 1.2F, false, vmx::AudioSession::ControlCapability::Full, loud.maxVolume());
+    EXPECT_FLOAT_EQ(loudDevice.getVolume(), 1.2F);
+    EXPECT_FLOAT_EQ(loudSession.getVolume(), 1.2F);
+    EXPECT_TRUE(loudDevice.changeVolume(1.8F));
+    EXPECT_TRUE(loudSession.changeVolume(1.8F));
+    EXPECT_FLOAT_EQ(loudDevice.getVolume(), 1.5F);
+    EXPECT_FLOAT_EQ(loudSession.getVolume(), 1.5F);
+}
+
 TEST(FakeVolumeMixerTest, BackendCanRefuseChanges)
 {
     auto pDevice  = std::make_shared<FakeAudioDevice>("Speakers", false, 0.8F);

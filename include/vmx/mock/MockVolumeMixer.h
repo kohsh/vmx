@@ -33,13 +33,19 @@ class MockAudioSession;
 class MockVolumeMixer final : public vmx::VolumeMixer
 {
   public:
-    /** @brief Creates the synthetic devices and sessions and starts the paused animation thread. */
-    MockVolumeMixer();
+    /**
+     * @brief Creates the synthetic devices and sessions and starts the paused animation thread.
+     * @param maxVolume What maxVolume() returns and changeVolume() accepts; above 1.0 to act like Linux.
+     */
+    explicit MockVolumeMixer(float maxVolume = 1.0F);
     /** @brief Stops the animation thread and releases the synthetic devices and sessions. */
     ~MockVolumeMixer() override;
 
     MockVolumeMixer(const MockVolumeMixer &)            = delete;
     MockVolumeMixer &operator=(const MockVolumeMixer &) = delete;
+
+    /** @brief The highest volume given to the constructor. */
+    [[nodiscard]] float maxVolume() const override { return m_maxVolume; }
 
   protected:
     /** @brief Animates the peak meters every @p period (0 ms stops them). */
@@ -47,6 +53,8 @@ class MockVolumeMixer final : public vmx::VolumeMixer
 
   private:
     void peakLoop();
+
+    const float m_maxVolume;
 
     std::shared_ptr<MockAudioDevice>  m_pDev1;
     std::shared_ptr<MockAudioDevice>  m_pDev2;

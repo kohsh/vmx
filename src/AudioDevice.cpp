@@ -16,9 +16,10 @@ namespace vmx
 {
 
 /* ==== AudioDevice Methods ================================================ */
-AudioDevice::AudioDevice()
+AudioDevice::AudioDevice(float volumeLimit)
   : m_dispatcher(NotificationDispatcher::acquire()),
-    m_pPeakSink(std::make_shared<detail::PeakSink>())
+    m_pPeakSink(std::make_shared<detail::PeakSink>()),
+    m_volumeLimit(volumeLimit)
 {
 }
 
@@ -185,7 +186,7 @@ AudioDevice::updateDefault(bool bIsDefaultDevice)
 void
 AudioDevice::updateVolume(float volume)
 {
-    const auto sanitized = detail::sanitizeVolume(volume);
+    const auto sanitized = detail::sanitizeVolume(volume, m_volumeLimit);
     if (!sanitized)
     {
         return;
