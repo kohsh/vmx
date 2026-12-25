@@ -203,6 +203,17 @@ cmake --build --preset fuzz --parallel
 ./build/fuzz/fuzz/vf01_audio_dsp -max_total_time=30 tests/fuzz/corpus/vf01_audio_dsp
 ```
 
+When a fuzz target fails:
+
+1. Replay its input, which CI uploads as an artifact: `./build/fuzz/fuzz/<name> <file>`.
+2. Make it smaller: `./build/fuzz/fuzz/<name> -minimize_crash=1 -max_total_time=60 -exact_artifact_path=small <file>`.
+3. Fix the code, or the harness if its expectation is wrong. A bug in the code also gets a unit test.
+4. Commit the input to `tests/fuzz/corpus/<name>/` under a name that says what it is. `ctest` replays
+   it on every platform from then on.
+
+Before trusting a new target, plant a bug it should catch and see it caught.
+[Embr's guide](https://github.com/kohsh/embr/blob/main/docs/topics/development.md#fuzzing) says more.
+
 Filter tests by CTest label when iterating:
 
 ```sh
@@ -306,7 +317,7 @@ Triggered on pushes to `main`, pull requests targeting `main`, and manual `workf
     replays (including multi-threaded `vf06`, `vf07`, and `vf10` seeds) under ASan+UBSan and TSan
     using the repository's `CMakePresets.json` definitions.
 - **`fuzz` job (`ubuntu-latest`, pull requests touching `src/` or `include/`)**:
-  - Builds all 12 libFuzzer targets via `cmake --preset fuzz` and runs each target for 30 seconds
+  - Builds all 13 libFuzzer targets via `cmake --preset fuzz` and runs each target for 30 seconds
     against its committed seed corpus, uploading any failing input as an artifact.
 - A new push to a pull request cancels that pull request's older run; every push to `main` runs
   in full.
@@ -317,8 +328,10 @@ Triggered weekly (`cron: '0 3 * * 0'`) and manually (`workflow_dispatch`) on `ub
 - Shards all 13 targets (`vf01_audio_dsp` .. `vf13_buffer_list`) across a
   matrix (`fail-fast: false`).
 - Builds each target with `cmake --preset fuzz`, restores and persists its accumulated corpus in the
-  GitHub Actions cache, runs libFuzzer for 1 hour (`-max_total_time=3600`), and uploads any
-  crashing input as a workflow artifact on failure.
+  GitHub Actions cache, runs libFuzzer for 1 hour, and uploads any crashing input as a workflow
+  artifact on failure.
+- Runs that hour in 10-minute slices. AddressSanitizer keeps a few hundred bytes for every thread
+  ever started, so one long run of a target that starts threads runs out of memory without a leak.
 
 ### Rerunning Jobs That Never Started (`.github/workflows/rerun-unacquired.yml`)
 When GitHub runs short of macOS arm64 runners it cancels a queued job after about 15 minutes
