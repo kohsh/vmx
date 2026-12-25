@@ -13,7 +13,7 @@ endif()
 
 project(
     vmx
-    VERSION 0.5.2
+    VERSION 0.5.3
     DESCRIPTION "Volume Mixing Library"
     LANGUAGES CXX
 )
