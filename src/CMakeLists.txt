@@ -20,7 +20,9 @@ add_library(vmx_core
     VolumeMemory.cpp
     VolumeMemory.h
     VolumeMixer.cpp
+    AudioBufferView.h
     AudioDsp.h
+    CoreAudioBufferList.h
     MacOSProcessPolicy.h
     PeriodicWorkThread.h
     ProcessDeviceTracker.h
@@ -84,6 +86,9 @@ if (MSVC)
     target_compile_options(vmx_core PRIVATE /W4 /WX)
 else()
     target_compile_options(vmx_core PRIVATE -Wall -Wextra -Wpedantic -Werror -Wmissing-declarations -Wdeprecated -Wshadow)
+    if (VMX_BUILD_FUZZERS)
+        target_compile_options(vmx_core PRIVATE -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
+    endif()
 endif()
 
 if(VMX_INSTALL)

@@ -1,5 +1,7 @@
 /* ==== Application Includes =============================================== */
+#include "AudioBufferView.h"
 #include "AudioDsp.h"
+#include "MacOSCoreAudioUtils.h"
 #include "MacOSProcessTap.h"
 #include <vmx/Log.h>
 
@@ -59,30 +61,7 @@ bool getStreamFormat(
 
 UInt32 getInputBufferCount(AudioDeviceID deviceId)
 {
-    const AudioObjectPropertyAddress address = {
-        kAudioDevicePropertyStreamConfiguration,
-        kAudioObjectPropertyScopeInput,
-        kAudioObjectPropertyElementMain
-    };
-    if (!AudioObjectHasProperty(deviceId, &address))
-    {
-        return 0;
-    }
-
-    UInt32 dataSize = 0;
-    if (AudioObjectGetPropertyDataSize(deviceId, &address, 0, nullptr, &dataSize) != noErr || dataSize == 0)
-    {
-        return 0;
-    }
-
-    std::vector<UInt8> storage(dataSize);
-    auto *bufferList = reinterpret_cast<AudioBufferList*>(storage.data());
-    if (AudioObjectGetPropertyData(deviceId, &address, 0, nullptr, &dataSize, bufferList) != noErr)
-    {
-        return 0;
-    }
-
-    return bufferList->mNumberBuffers;
+    return macos::getInputBufferCount(deviceId);
 }
 
 void updateAtomicMax(std::atomic<float> &target, float value) noexcept
@@ -112,100 +91,36 @@ void zeroOutputBuffers(AudioBufferList *outOutputData) noexcept
 
 dsp::AudioBufferView makeInputView(const AudioBufferList *bufferList, UInt32 offset) noexcept
 {
-    dsp::AudioBufferView view{};
-    if (bufferList == nullptr || offset >= bufferList->mNumberBuffers)
+    if (bufferList == nullptr)
     {
-        return view;
+        return dsp::AudioBufferView{};
     }
-
-    const UInt32 bufCount = bufferList->mNumberBuffers - offset;
-    if (bufCount == 1)
-    {
-        const AudioBuffer &buf = bufferList->mBuffers[offset];
-        if (buf.mData == nullptr || buf.mNumberChannels == 0)
+    return dsp::detail::buildAudioBufferView<false>(
+        bufferList->mNumberBuffers,
+        offset,
+        [bufferList](size_t idx) noexcept
         {
-            return view;
+            const AudioBuffer &buf = bufferList->mBuffers[idx];
+            return dsp::AudioBufferDescriptor{ buf.mNumberChannels, buf.mDataByteSize, buf.mData };
         }
-        const size_t ch = std::min<size_t>(buf.mNumberChannels, dsp::AudioBufferView::kMaxChannels);
-        const auto *base = static_cast<const float*>(buf.mData);
-        view.channelCount = ch;
-        view.stride = buf.mNumberChannels;
-        view.frameCount = buf.mDataByteSize / (sizeof(float) * buf.mNumberChannels);
-        for (size_t c = 0; c < ch; ++c)
-        {
-            view.readPtrs[c] = base + c;
-        }
-    }
-    else
-    {
-        const size_t ch = std::min<size_t>(bufCount, dsp::AudioBufferView::kMaxChannels);
-        view.channelCount = ch;
-        view.stride = 1;
-        size_t minFrames = 0;
-        bool hasAny = false;
-        for (size_t c = 0; c < ch; ++c)
-        {
-            const AudioBuffer &buf = bufferList->mBuffers[offset + static_cast<UInt32>(c)];
-            if (buf.mData != nullptr)
-            {
-                view.readPtrs[c] = static_cast<const float*>(buf.mData);
-                const size_t bufFrames = buf.mDataByteSize / sizeof(float);
-                minFrames = hasAny ? std::min(minFrames, bufFrames) : bufFrames;
-                hasAny = true;
-            }
-        }
-        view.frameCount = minFrames;
-    }
-    return view;
+    );
 }
 
 dsp::AudioBufferView makeOutputView(AudioBufferList *bufferList) noexcept
 {
-    dsp::AudioBufferView view{};
-    if (bufferList == nullptr || bufferList->mNumberBuffers == 0)
+    if (bufferList == nullptr)
     {
-        return view;
+        return dsp::AudioBufferView{};
     }
-
-    const UInt32 bufCount = bufferList->mNumberBuffers;
-    if (bufCount == 1)
-    {
-        AudioBuffer &buf = bufferList->mBuffers[0];
-        if (buf.mData == nullptr || buf.mNumberChannels == 0)
+    return dsp::detail::buildAudioBufferView<true>(
+        bufferList->mNumberBuffers,
+        0,
+        [bufferList](size_t idx) noexcept
         {
-            return view;
+            const AudioBuffer &buf = bufferList->mBuffers[idx];
+            return dsp::AudioBufferDescriptor{ buf.mNumberChannels, buf.mDataByteSize, buf.mData };
         }
-        const size_t ch = std::min<size_t>(buf.mNumberChannels, dsp::AudioBufferView::kMaxChannels);
-        auto *base = static_cast<float*>(buf.mData);
-        view.channelCount = ch;
-        view.stride = buf.mNumberChannels;
-        view.frameCount = buf.mDataByteSize / (sizeof(float) * buf.mNumberChannels);
-        for (size_t c = 0; c < ch; ++c)
-        {
-            view.writePtrs[c] = base + c;
-        }
-    }
-    else
-    {
-        const size_t ch = std::min<size_t>(bufCount, dsp::AudioBufferView::kMaxChannels);
-        view.channelCount = ch;
-        view.stride = 1;
-        size_t minFrames = 0;
-        bool hasAny = false;
-        for (size_t c = 0; c < ch; ++c)
-        {
-            AudioBuffer &buf = bufferList->mBuffers[static_cast<UInt32>(c)];
-            if (buf.mData != nullptr)
-            {
-                view.writePtrs[c] = static_cast<float*>(buf.mData);
-                const size_t bufFrames = buf.mDataByteSize / sizeof(float);
-                minFrames = hasAny ? std::min(minFrames, bufFrames) : bufFrames;
-                hasAny = true;
-            }
-        }
-        view.frameCount = minFrames;
-    }
-    return view;
+    );
 }
 
 bool isDeviceAlive(AudioDeviceID deviceId)

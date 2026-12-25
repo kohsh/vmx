@@ -7,9 +7,12 @@
 #pragma once
 
 /* ==== Application Includes =============================================== */
+#include "CoreAudioBufferList.h"
 #include "SessionStateCache.h"
 
 /* ==== Standard Library Includes ========================================== */
+#include <algorithm>
+#include <cstddef>
 #include <cstring>
 #include <optional>
 #include <string>
@@ -157,7 +160,8 @@ std::optional<T> getPropertyData(
 
     T value{};
     UInt32 dataSize = sizeof(T);
-    if (AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, &value) != noErr)
+    if (AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, &value) != noErr ||
+        dataSize < sizeof(T))
     {
         return std::nullopt;
     }
@@ -200,11 +204,17 @@ std::vector<T> getPropertyArray(
     }
 
     std::vector<T> items(dataSize / sizeof(T));
-    if (AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, items.data()) != noErr)
+    if (items.empty())
     {
         return {};
     }
-    items.resize(dataSize / sizeof(T));
+    UInt32 ioSize = static_cast<UInt32>(items.size() * sizeof(T));
+    const UInt32 capacity = ioSize;
+    if (AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &ioSize, items.data()) != noErr)
+    {
+        return {};
+    }
+    items.resize(detail::checkedPropertyArrayCount(capacity, ioSize, sizeof(T)));
     return items;
 }
 
@@ -224,7 +234,8 @@ inline std::optional<std::string> getStringProperty(
 
     ScopedCFRef<CFStringRef> cfStr;
     UInt32 dataSize = sizeof(CFStringRef);
-    if (AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, cfStr.outPtr()) != noErr)
+    if (AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, cfStr.outPtr()) != noErr ||
+        dataSize < sizeof(CFStringRef))
     {
         return std::nullopt;
     }
@@ -251,7 +262,8 @@ inline std::optional<std::string> getUrlPathProperty(
 
     ScopedCFRef<CFURLRef> cfUrl;
     UInt32 dataSize = sizeof(CFURLRef);
-    if (AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, cfUrl.outPtr()) != noErr)
+    if (AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, cfUrl.outPtr()) != noErr ||
+        dataSize < sizeof(CFURLRef))
     {
         return std::nullopt;
     }
@@ -268,38 +280,61 @@ inline std::optional<std::string> getUrlPathProperty(
     return cfStringToUtf8(pathStr.get());
 }
 
-/** @brief Returns the total number of output channels reported by `kAudioDevicePropertyStreamConfiguration`. */
-inline UInt32 getOutputChannelCount(AudioDeviceID deviceId)
+/** @brief Reads and validates the `kAudioDevicePropertyStreamConfiguration` buffer list for @p scope. */
+inline std::optional<detail::AudioBufferListSummary> getStreamConfiguration(
+    AudioDeviceID deviceId,
+    AudioObjectPropertyScope scope
+)
 {
+    static_assert(sizeof(AudioBuffer) == sizeof(detail::PortableAudioBuffer));
+    static_assert(offsetof(AudioBufferList, mBuffers) == offsetof(detail::PortableAudioBufferList, mBuffers));
+    static_assert(offsetof(AudioBuffer, mNumberChannels) == offsetof(detail::PortableAudioBuffer, mNumberChannels));
+
     const AudioObjectPropertyAddress address = {
         kAudioDevicePropertyStreamConfiguration,
-        kAudioObjectPropertyScopeOutput,
+        scope,
         kAudioObjectPropertyElementMain
     };
     if (!AudioObjectHasProperty(deviceId, &address))
     {
-        return 0;
+        return std::nullopt;
     }
 
     UInt32 dataSize = 0;
     if (AudioObjectGetPropertyDataSize(deviceId, &address, 0, nullptr, &dataSize) != noErr || dataSize == 0)
     {
-        return 0;
+        return std::nullopt;
     }
 
     std::vector<UInt8> buffer(dataSize);
-    auto *bufferList = reinterpret_cast<AudioBufferList*>(buffer.data());
-    if (AudioObjectGetPropertyData(deviceId, &address, 0, nullptr, &dataSize, bufferList) != noErr)
+    UInt32 ioSize = dataSize;
+    if (AudioObjectGetPropertyData(deviceId, &address, 0, nullptr, &ioSize, buffer.data()) != noErr)
     {
-        return 0;
+        return std::nullopt;
     }
 
-    UInt32 totalChannels = 0;
-    for (UInt32 i = 0; i < bufferList->mNumberBuffers; ++i)
-    {
-        totalChannels += bufferList->mBuffers[i].mNumberChannels;
-    }
-    return totalChannels;
+    const size_t validSize = std::min<size_t>(ioSize, buffer.size());
+    return detail::parseAudioBufferList(
+        buffer.data(),
+        validSize,
+        offsetof(AudioBufferList, mBuffers),
+        sizeof(AudioBuffer),
+        offsetof(AudioBuffer, mNumberChannels)
+    );
+}
+
+/** @brief Returns the total number of output channels reported by `kAudioDevicePropertyStreamConfiguration`. */
+inline UInt32 getOutputChannelCount(AudioDeviceID deviceId)
+{
+    const auto summary = getStreamConfiguration(deviceId, kAudioObjectPropertyScopeOutput);
+    return summary ? summary->totalChannels : 0;
+}
+
+/** @brief Returns the number of input buffers reported by `kAudioDevicePropertyStreamConfiguration`. */
+inline UInt32 getInputBufferCount(AudioDeviceID deviceId)
+{
+    const auto summary = getStreamConfiguration(deviceId, kAudioObjectPropertyScopeInput);
+    return summary ? summary->bufferCount : 0;
 }
 
 /** @brief Returns the full POSIX executable path for @p pid via `proc_pidpath()`, or empty on failure. */

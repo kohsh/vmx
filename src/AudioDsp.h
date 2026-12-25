@@ -73,8 +73,9 @@ struct AudioBufferView
 inline float
 measurePeak(const AudioBufferView &in) noexcept
 {
+    const size_t channels = std::min(in.channelCount, AudioBufferView::kMaxChannels);
     float peak = 0.0f;
-    for (size_t c = 0; c < in.channelCount; ++c)
+    for (size_t c = 0; c < channels; ++c)
     {
         const float *src = in.readPtrs[c];
         if (src == nullptr)
@@ -117,7 +118,9 @@ applyRampedGain(
 ) noexcept
 {
     const size_t frames = std::min(in.frameCount, out.frameCount);
-    const size_t copyCh = std::min(in.channelCount, out.channelCount);
+    const size_t inChannels = std::min(in.channelCount, AudioBufferView::kMaxChannels);
+    const size_t outChannels = std::min(out.channelCount, AudioBufferView::kMaxChannels);
+    const size_t copyCh = std::min(inChannels, outChannels);
     float gain = currentGain;
     float blockPeak = 0.0f;
 
@@ -141,7 +144,7 @@ applyRampedGain(
             }
         }
 
-        if (in.channelCount == 1 && out.channelCount >= 2 &&
+        if (inChannels == 1 && outChannels >= 2 &&
             out.writePtrs[0] != nullptr && out.writePtrs[1] != nullptr)
         {
             out.writePtrs[1][f * out.stride] = out.writePtrs[0][f * out.stride];
