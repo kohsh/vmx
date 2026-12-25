@@ -19,7 +19,7 @@ Only minor documentation-theme and notice-hygiene items remain in this repo.
 Sibling plans cover
 [Embr](https://github.com/kohsh/embr/blob/main/docs/future_work/licensing_compliance_plan.md)
 and
-[VMX Deck](https://github.com/kohsh/vmx-deck/blob/main/docs/future_work/licensing_compliance_plan.md).
+[VMX Deck](https://github.com/kohsh/vmx-deck/blob/main/docs/agent_archive/licensing_compliance_plan.md).
 
 ## Work items
 
