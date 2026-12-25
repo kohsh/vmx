@@ -1,6 +1,7 @@
 /* ==== Application Includes =============================================== */
 #include "WindowsAudioSession.h"
 #include "SystemSounds.h"
+#include "VersionResource.h"
 #include <vmx/Log.h>
 
 /* ==== Standard Library Includes ========================================== */
@@ -8,9 +9,6 @@
 #include <exception>
 #include <iterator>
 #include <vector>
-
-/* ==== Operating System Includes ========================================== */
-#include <strsafe.h>
 
 namespace vmx
 {
@@ -20,12 +18,6 @@ namespace
 
 std::string windowName(unsigned int processId, bool bSystemsSoundSession)
 {
-    struct LANGANDCODEPAGE
-    {
-        WORD wLanguage;
-        WORD wCodePage;
-    };
-
     if (bSystemsSoundSession)
     {
         return std::string(kSystemSoundsName);
@@ -70,46 +62,10 @@ std::string windowName(unsigned int processId, bool bSystemsSoundSession)
     std::vector<BYTE> versionData(dwSize, 0);
     if (GetFileVersionInfoW(imagePathW.c_str(), 0, dwSize, versionData.data()))
     {
-        LANGANDCODEPAGE *lpTranslate = nullptr;
-        UINT cbTranslate = 0;
-        if (VerQueryValueW(
-                versionData.data(),
-                L"\\VarFileInfo\\Translation",
-                reinterpret_cast<LPVOID*>(&lpTranslate),
-                &cbTranslate) &&
-            lpTranslate != nullptr &&
-            cbTranslate >= sizeof(LANGANDCODEPAGE))
+        const std::u16string description = versionFileDescription(versionData);
+        if (!description.empty())
         {
-            wchar_t strSubBlock[64] = { 0 };
-            const size_t count = cbTranslate / sizeof(LANGANDCODEPAGE);
-            for (size_t i = 0; i < count; i++)
-            {
-                if (SUCCEEDED(StringCchPrintfW(
-                        strSubBlock,
-                        std::size(strSubBlock),
-                        L"\\StringFileInfo\\%04x%04x\\FileDescription",
-                        lpTranslate[i].wLanguage,
-                        lpTranslate[i].wCodePage)))
-                {
-                    wchar_t *lpBuffer = nullptr;
-                    UINT cchBuffer = 0;
-                    if (VerQueryValueW(
-                            versionData.data(),
-                            strSubBlock,
-                            reinterpret_cast<LPVOID*>(&lpBuffer),
-                            &cchBuffer) &&
-                        lpBuffer != nullptr &&
-                        cchBuffer > 0)
-                    {
-                        std::wstring desc(lpBuffer);
-                        if (!desc.empty())
-                        {
-                            ret = win::utf8Encode(desc);
-                            break;
-                        }
-                    }
-                }
-            }
+            ret = win::utf8Encode(std::wstring(description.begin(), description.end()));
         }
     }
 

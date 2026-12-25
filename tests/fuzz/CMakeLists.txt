@@ -12,6 +12,7 @@ function(vmx_add_fuzzer name)
         target_include_directories(${name}
             PRIVATE ${CMAKE_SOURCE_DIR}/src
             PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+            PRIVATE ${CMAKE_SOURCE_DIR}/tests
         )
         set_target_properties(${name} PROPERTIES
             CXX_STANDARD 20
@@ -39,6 +40,7 @@ function(vmx_add_fuzzer name)
         target_include_directories(replay_${name}
             PRIVATE ${CMAKE_SOURCE_DIR}/src
             PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+            PRIVATE ${CMAKE_SOURCE_DIR}/tests
         )
         set_target_properties(replay_${name} PROPERTIES
             CXX_STANDARD 20
@@ -78,4 +80,5 @@ vmx_add_fuzzer(vf08_state_cache)
 vmx_add_fuzzer(vf09_peak_rate)
 vmx_add_fuzzer(vf10_log)
 vmx_add_fuzzer(vf11_buffer_view)
+vmx_add_fuzzer(vf12_version_resource)
 vmx_add_fuzzer(vf13_buffer_list)

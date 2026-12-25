@@ -28,6 +28,8 @@ add_executable(vmx_tests
     ProcessDeviceTrackerTest.cpp
     SessionStateCacheTest.cpp
     SystemSoundsTest.cpp
+    TextEncodingTest.cpp
+    VersionResourceTest.cpp
     ConcurrencyStressTest.cpp
     MockVolumeMixerTest.cpp
     FakeVolumeMixerTest.cpp
@@ -40,6 +42,7 @@ target_link_libraries(vmx_tests
     PRIVATE vmx::core
     PRIVATE GTest::gtest_main
     PRIVATE GTest::gmock
+    PRIVATE $<$<PLATFORM_ID:Windows>:Version>
 )
 
 target_include_directories(vmx_tests

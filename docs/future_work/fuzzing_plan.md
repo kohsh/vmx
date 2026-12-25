@@ -1,6 +1,7 @@
 # Fuzzing Plan: vmx
 
-**Status:** Phases 1–4 and VF-13 implemented (2026-12-25); VF-12 (Windows) and VF-14 (native UTF-8) remain proposed.
+**Status:** every item implemented (2026-12-25). What remains is the plan's own bar: an
+hour per target with no findings, which the weekly run gives.
 
 `vmx` has no network code and reads one file of its own. What it can't
 control is the operating system: process paths, bundle IDs, device names and
@@ -48,9 +49,15 @@ even without the fuzzer.
 | VF-13 | P2 | `getOutputChannelCount()`, `getInputBufferCount()` and the property readers in `MacOSCoreAudioUtils.h` | A checked reader for the returned list | The buffer count is checked against the bytes the OS returned, before anything is read |
 | VF-14 | P3 | `win::utf8Encode()`, `macos::cfStringToUtf8()` | None; run on their own system | Valid UTF-8 for any input, broken surrogates included |
 
-VF-11 can run on Linux once it is extracted. VF-12 needs Windows: MSVC has
-`/fsanitize=fuzzer` with ASan. VF-14's macOS half needs a Clang with
-libFuzzer, so there it runs by hand and as corpus replay, not on a CI schedule.
+VF-12 went further than planned: `src/VersionResource.h` reads the resource
+itself instead of calling `VerQueryValueW()`. That makes it portable, so it is
+fuzzed on Linux with the rest. The old code read the description up to a
+terminator that the file didn't have to contain. A Windows test compares the
+new reader with `VerQueryValueW()` on every program in the system folder.
+
+VF-14 is a test rather than a fuzzer (`tests/TextEncodingTest.cpp`): 20,000
+random strings, mostly surrogates, on Windows and macOS. Both conversions are
+single calls into the system, so coverage guidance has nothing to follow.
 
 ### Concurrency
 
@@ -116,13 +123,13 @@ the same function; consider refusing them in the store as well.
 
 ## CI
 
-Ubuntu, apart from VF-12.
+Ubuntu only.
 
 | When | What | Budget |
 | :-- | :-- | :-- |
 | Every pull request | Corpus replay, inside the existing test jobs | Seconds |
 | Pull requests touching `src/` or `include/` | Every Linux target, in one job | 30 s a target |
-| Weekly and by hand | Linux targets sharded, VF-12 on Windows, with the corpus kept in the Actions cache | 1 h a target |
+| Weekly and by hand | Every target, sharded, with the corpus kept in the Actions cache | 1 h a target |
 
 This adds no macOS job.
 
@@ -144,7 +151,7 @@ This adds no macOS job.
 | 2 | VF-01; extract and fuzz VF-11 | Same | **Done** (`vf01_audio_dsp`, `src/AudioBufferView.h`, `vf11_buffer_view`) |
 | 3 | Reject invalid levels in the base classes, VF-06, VF-07 | Same, and clean under TSan | **Done** (base-class clamping/filtering, `vf06_object_graph`, `vf07_peak_router`) |
 | 4 | VF-04, VF-05, VF-08, VF-09, VF-10 | Same | **Done** (`vf04_process_tracker`, `vf05_process_policy`, `vf08_state_cache`, `vf09_peak_rate`, `vf10_log`) |
-| 5 | Extract VF-12 and VF-13; VF-14 | VF-12 runs weekly on Windows | **Partial** (`src/CoreAudioBufferList.h` and `vf13_buffer_list` **Done**; VF-12 and VF-14 pending) |
+| 5 | Extract VF-12 and VF-13; VF-14 | VF-12 runs weekly | **Done** (`src/VersionResource.h`, `vf12_version_resource`, `src/CoreAudioBufferList.h`, `vf13_buffer_list`, `TextEncodingTest`) |
 
 For every target, look at line coverage of the code it aims at, explain what it
 can't reach, and confirm that the oracle catches a planted bug before trusting

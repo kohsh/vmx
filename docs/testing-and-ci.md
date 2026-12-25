@@ -162,7 +162,9 @@ per-test timeout. The downstream install test is labeled `packaging` with a 120-
 | **ConcurrencyStress** | `tests/ConcurrencyStressTest.cpp` | `VolumeMixer`, `AudioDevice`, `AudioSession`, `NotificationDispatcher`, `ObserverUtils` | Parallel writer/reader/ephemeral-observer-churn contention on `AudioSession` and parallel mixer/device/session topology churn (primary target for TSan and ASan+UBSan) |
 | **MockVolumeMixer** | `tests/MockVolumeMixerTest.cpp` | `vmx::mock::MockVolumeMixer` (private `MockAudioDevice`, `MockAudioSession`) | Two devices and two sessions with their names, defaults and volumes; volume and mute changes apply; peaks animate only while an observer asks for a rate |
 | **FakeVolumeMixer** | `tests/FakeVolumeMixerTest.cpp` | `vmx::mock::FakeVolumeMixer`, `FakeAudioDevice`, `FakeAudioSession` | Building devices and sessions, `emit*()` reaching observers, refusing changes with `setFailBackend(true)`, recording the sampling period observers' rates call for, emitted peaks reaching mixer observers |
-| **Fuzz Corpus Replay** | `tests/fuzz/vf*.cpp` + `tests/fuzz/corpus/` | All 12 cross-platform core & extracted units (`vf01_audio_dsp` .. `vf11_buffer_view`, `vf13_buffer_list`) | Replays committed seed corpora without libFuzzer (`fuzz-corpus` CTest label) on all OSes and under `asan` / `tsan`, checking independent oracle properties (DSP invariants, file/store LRU models, slow history model for `ProcessDeviceTracker`, policy invariants, observer stories, `PeakRouter`, `SessionStateCache`, `PeakRate`, `Log` thread-safety, buffer bounds) |
+| **VersionResource** | `tests/VersionResourceTest.cpp` | `VersionResource.h` (backing `WindowsAudioSession`) | Language order, empty and unlisted descriptions, every truncation, unterminated text, and (on Windows) agreement with `VerQueryValueW()` on the system programs |
+| **TextEncoding** | `tests/TextEncodingTest.cpp` | `win::utf8Encode()`, `macos::cfStringToUtf8()` | Valid UTF-8 for any UTF-16, unpaired surrogates included |
+| **Fuzz Corpus Replay** | `tests/fuzz/vf*.cpp` + `tests/fuzz/corpus/` | All 13 cross-platform core & extracted units (`vf01_audio_dsp` .. `vf13_buffer_list`) | Replays committed seed corpora without libFuzzer (`fuzz-corpus` CTest label) on all OSes and under `asan` / `tsan`, checking independent oracle properties (DSP invariants, file/store LRU models, slow history model for `ProcessDeviceTracker`, policy invariants, observer stories, `PeakRouter`, `SessionStateCache`, `PeakRate`, `Log` thread-safety, buffer bounds) |
 | **Consumer Smoke** | `tests/consumer_smoke/` + `tests/run_consumer_smoke.cmake` | Exported CMake package (`vmxConfig.cmake`, `vmxTargets.cmake`, `include/vmx/`) | `cmake --install` into an isolated staging prefix, `find_package(vmx CONFIG REQUIRED)` without access to `src/`, zero OS header leakage under strict `-Werror`/`/WX`, linking `vmx::mock` and `vmx::core` + OS frameworks (`CoreAudio`, `Version.lib`), verifying `&vmx::createVolumeMixer` symbol resolution, `SmokeSession` execution, and a `MockVolumeMixer` and `FakeVolumeMixer` from the installed `<vmx/mock/>` headers |
 
 ---
@@ -312,7 +314,7 @@ Triggered on pushes to `main`, pull requests targeting `main`, and manual `workf
 ### Scheduled Continuous Fuzzing (`.github/workflows/fuzz.yml`)
 Triggered weekly (`cron: '0 3 * * 0'`) and manually (`workflow_dispatch`) on `ubuntu-latest`:
 
-- Shards all 12 targets (`vf01_audio_dsp` .. `vf11_buffer_view`, `vf13_buffer_list`) across a
+- Shards all 13 targets (`vf01_audio_dsp` .. `vf13_buffer_list`) across a
   matrix (`fail-fast: false`).
 - Builds each target with `cmake --preset fuzz`, restores and persists its accumulated corpus in the
   GitHub Actions cache, runs libFuzzer for 1 hour (`-max_total_time=3600`), and uploads any

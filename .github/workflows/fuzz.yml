@@ -30,6 +30,7 @@ jobs:
           - vf09_peak_rate
           - vf10_log
           - vf11_buffer_view
+          - vf12_version_resource
           - vf13_buffer_list
 
     runs-on: ubuntu-latest

@@ -28,6 +28,7 @@ add_library(vmx_core
     ProcessDeviceTracker.h
     SessionStateCache.h
     SystemSounds.h
+    VersionResource.h
     ${include_dir}/vmx/AudioDevice.h
     ${include_dir}/vmx/AudioSession.h
     ${include_dir}/vmx/Log.h
