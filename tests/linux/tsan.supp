@@ -1,0 +1,4 @@
+# libpulse isn't built for ThreadSanitizer, which therefore can't see the atomic operations
+# it recycles memory with between two connections. Only matches libpulse's own functions:
+# our callbacks appear in reports under their own names.
+race:^pa_

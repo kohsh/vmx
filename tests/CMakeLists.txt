@@ -92,7 +92,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND VMX_LINUX_PULSE)
         set(script ${CMAKE_CURRENT_SOURCE_DIR}/linux/sound_server.sh)
         add_test(NAME LinuxBackend.${server} COMMAND ${script} run $<TARGET_FILE:vmx_linux_tests>)
         set_tests_properties(LinuxBackend.${server} PROPERTIES
-            ENVIRONMENT "VMX_TEST_SERVER=${server};VMX_TEST_SERVER_SCRIPT=${script}"
+            ENVIRONMENT "VMX_TEST_SERVER=${server};VMX_TEST_SERVER_SCRIPT=${script};TSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/linux/tsan.supp"
             LABELS "integration"
             SKIP_RETURN_CODE 77
             TIMEOUT 240
