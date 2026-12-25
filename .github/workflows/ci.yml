@@ -14,6 +14,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# A bare `--parallel` is `make -j` with no limit, which can run a runner out of
+# processes.
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+
 jobs:
   build-and-test:
     strategy:
@@ -35,10 +40,16 @@ jobs:
           -DVMX_INSTALL=ON
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release
 
       - name: Run unit & packaging tests
         run: ctest --test-dir build -C Release --output-on-failure --parallel
+
+      - name: Verify licensing and source package contents
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cmake --build build --target vmx_src_package
+          python3 .github/scripts/check_licensing.py --repo . --zip build/vmx-src.zip
 
   sanitizers:
     strategy:
@@ -55,7 +66,57 @@ jobs:
         run: cmake --preset ${{ matrix.preset }}
 
       - name: Build (${{ matrix.preset }})
-        run: cmake --build --preset ${{ matrix.preset }} --parallel
+        run: cmake --build --preset ${{ matrix.preset }}
 
       - name: Test (${{ matrix.preset }})
         run: ctest --preset ${{ matrix.preset }}
+
+  fuzz:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check if src/ or include/ changed
+        id: changes
+        run: |
+          if ! git diff --quiet "origin/${{ github.base_ref }}...HEAD" -- src/ include/; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Clang
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          sudo apt-get update || echo "::warning::apt-get update failed; installing from the cached package lists"
+          sudo apt-get install -y --no-install-recommends clang
+
+      - name: Configure and build fuzz targets
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          cmake --preset fuzz
+          cmake --build --preset fuzz
+
+      - name: Run every fuzz target (30 s each)
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          mkdir -p fuzz-work fuzz-artifacts
+          for target in build/fuzz/fuzz/vf*; do
+            [ -x "$target" ] && [ -f "$target" ] || continue
+            name=$(basename "$target")
+            mkdir -p "fuzz-work/$name"
+            "$target" -max_total_time=30 -artifact_prefix="fuzz-artifacts/${name}-" \
+              "fuzz-work/$name" "tests/fuzz/corpus/$name"
+          done
+
+      - name: Upload failing fuzz input
+        if: failure() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-fuzz-failures
+          path: fuzz-artifacts/
+          if-no-files-found: ignore

@@ -1,0 +1,73 @@
+name: Fuzz
+
+on:
+  schedule:
+    - cron: '0 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      max_total_time:
+        description: 'Seconds to run each fuzz target'
+        required: false
+        default: '3600'
+
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+
+jobs:
+  fuzz:
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - vf01_audio_dsp
+          - vf02_volume_file
+          - vf03_volume_store
+          - vf04_process_tracker
+          - vf05_process_policy
+          - vf06_object_graph
+          - vf07_peak_router
+          - vf08_state_cache
+          - vf09_peak_rate
+          - vf10_log
+          - vf11_buffer_view
+          - vf13_buffer_list
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Clang
+        run: |
+          sudo apt-get update || echo "::warning::apt-get update failed; installing from the cached package lists"
+          sudo apt-get install -y --no-install-recommends clang
+
+      - name: Restore fuzz corpus cache
+        uses: actions/cache@v4
+        with:
+          path: fuzz-corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: |
+            fuzz-corpus-${{ matrix.target }}-
+
+      - name: Configure and build ${{ matrix.target }}
+        run: |
+          cmake --preset fuzz
+          cmake --build --preset fuzz --target ${{ matrix.target }}
+
+      - name: Run ${{ matrix.target }}
+        run: |
+          mkdir -p "fuzz-corpus/${{ matrix.target }}" fuzz-artifacts
+          "build/fuzz/fuzz/${{ matrix.target }}" \
+            -max_total_time="${{ inputs.max_total_time || '3600' }}" \
+            -artifact_prefix="fuzz-artifacts/${{ matrix.target }}-" \
+            "fuzz-corpus/${{ matrix.target }}" \
+            "tests/fuzz/corpus/${{ matrix.target }}"
+
+      - name: Upload failing input
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-failure-${{ matrix.target }}
+          path: fuzz-artifacts/
+          if-no-files-found: ignore

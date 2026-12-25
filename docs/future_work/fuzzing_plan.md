@@ -1,6 +1,6 @@
 # Fuzzing Plan: vmx
 
-**Status:** proposed (2026-12-25). Nothing here is built yet.
+**Status:** Phases 1–4 and VF-13 implemented (2026-12-25); VF-12 (Windows) and VF-14 (native UTF-8) remain proposed.
 
 `vmx` has no network code and reads one file of its own. What it can't
 control is the operating system: process paths, bundle IDs, device names and
@@ -66,13 +66,16 @@ Seen while reading the code for this plan. None has been confirmed by a run.
 
 - **Invalid levels.** `updateVolume()` and `updatePeakSample()` store what they
   are given, NaN included. `floatNearlyEqual()` is false for NaN, so the same
-  NaN reported twice would notify observers twice. **Decided (2026-12-25):**
-  `vmx` rejects invalid levels itself, in the base classes, so every backend
-  and every caller gets the same rule. A NaN or infinite level is ignored and
-  the last good one kept; finite levels outside 0 to 1 still need a rule for
-  volumes (clamp) and peaks (which can exceed 1). VF-06 checks it.
-- **List sizes from the OS.** The two channel-count readers trust
-  `mNumberBuffers` without comparing it with the size returned (VF-13).
+  NaN reported twice would notify observers twice. **Done (2026-12-25):**
+  `AudioDevice` and `AudioSession` (and `PeakRouter::onPeak()`) ignore NaN and
+  infinite values and keep the last good value without notifying; finite volumes
+  are clamped to `[0.0, 1.0]` and finite peaks above `1.0` are kept (negative
+  finite peaks clamped to `0.0`). Documented on the public API and verified by
+  unit tests and VF-06.
+- **List sizes from the OS.** **Done (2026-12-25):** `src/CoreAudioBufferList.h`
+  validates `mNumberBuffers` against the returned byte size before reading any
+  buffer entry (VF-13), and `MacOSCoreAudioUtils.h` clamps returned property
+  array byte counts.
 - **Long periods.** `PeriodicWorkThread` adds its period to the current time,
   so a huge period would overflow. Callers use `peakPeriod()`, at most 400 ms,
   so an assertion may be enough.
@@ -135,13 +138,13 @@ This adds no macOS job.
 
 ## Order
 
-| Phase | Work | Done when |
-| :-- | :-- | :-- |
-| 1 | The option, preset, replay runner and CI job, with VF-02 and VF-03 | Both find a planted bug, then run 1 h with no findings |
-| 2 | VF-01; extract and fuzz VF-11 | Same |
-| 3 | Reject invalid levels in the base classes, VF-06, VF-07 | Same, and clean under TSan |
-| 4 | VF-04, VF-05, VF-08, VF-09, VF-10 | Same |
-| 5 | Extract VF-12 and VF-13; VF-14 | VF-12 runs weekly on Windows |
+| Phase | Work | Done when | Status |
+| :-- | :-- | :-- | :-- |
+| 1 | The option, preset, replay runner and CI job, with VF-02 and VF-03 | Both find a planted bug, then run 1 h with no findings | **Done** (`fuzz` preset, `fuzz-corpus` replay, CI jobs, `vf02_volume_file`, `vf03_volume_store`) |
+| 2 | VF-01; extract and fuzz VF-11 | Same | **Done** (`vf01_audio_dsp`, `src/AudioBufferView.h`, `vf11_buffer_view`) |
+| 3 | Reject invalid levels in the base classes, VF-06, VF-07 | Same, and clean under TSan | **Done** (base-class clamping/filtering, `vf06_object_graph`, `vf07_peak_router`) |
+| 4 | VF-04, VF-05, VF-08, VF-09, VF-10 | Same | **Done** (`vf04_process_tracker`, `vf05_process_policy`, `vf08_state_cache`, `vf09_peak_rate`, `vf10_log`) |
+| 5 | Extract VF-12 and VF-13; VF-14 | VF-12 runs weekly on Windows | **Partial** (`src/CoreAudioBufferList.h` and `vf13_buffer_list` **Done**; VF-12 and VF-14 pending) |
 
 For every target, look at line coverage of the code it aims at, explain what it
 can't reach, and confirm that the oracle catches a planted bug before trusting

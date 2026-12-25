@@ -21,6 +21,9 @@ jobs:
       - name: Package source code
         run: cmake --build build --target vmx_src_package
 
+      - name: Verify licensing and source package contents
+        run: python3 .github/scripts/check_licensing.py --repo . --zip build/vmx-src.zip
+
       - name: Add packaged source code to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

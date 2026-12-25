@@ -40,11 +40,11 @@ digraph TestBoundaries {
 
         t_base   [label="AudioSessionTest / AudioDeviceTest /\nVolumeMixerTest / PeakRateTest /\nMockVolumeMixerTest / FakeVolumeMixerTest /\nConcurrencyStressTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
         t_infra  [label="NotificationDispatcherTest\nPeriodicWorkThreadTest\nLogTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
-        t_algos  [label="AudioDspTest / ProcessDeviceTrackerTest\nSessionStateCacheTest / VolumeMemoryTest\nSystemSoundsTest / MacOSProcessPolicyTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
+        t_algos  [label="AudioDspTest / AudioBufferViewTest /\nCoreAudioBufferListTest / ProcessDeviceTrackerTest\nSessionStateCacheTest / VolumeMemoryTest\nSystemSoundsTest / MacOSProcessPolicyTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
 
         p_base   [label="Production Base Classes, Peak Routing & vmx::mock\nVolumeMixer / AudioDevice / AudioSession / PeakRate\nPeakRouter / PeakSink / ObserverUtils / Mock* & Fake*", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
         p_infra  [label="Production Core Runtime\nNotificationDispatcher (FIFO singleton)\nPeriodicWorkThread (0ms / steady_clock)\nLog (lock-free fast path)", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
-        p_algos  [label="Extracted Backend Logic (Humble Objects)\nAudioDsp / ProcessDeviceTracker / SessionStateCache\nAppVolumeStore & VolumeMemory\nSystemSounds / MacOSProcessPolicy", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+        p_algos  [label="Extracted Backend Logic (Humble Objects)\nAudioDsp / AudioBufferView / CoreAudioBufferList\nProcessDeviceTracker / SessionStateCache\nAppVolumeStore & VolumeMemory\nSystemSounds / MacOSProcessPolicy", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
 
         t_base -> p_base [label="verifies"];
         t_infra -> p_infra [label="verifies"];
@@ -144,14 +144,16 @@ per-test timeout. The downstream install test is labeled `packaging` with a 120-
 
 | Test Suite | File | Production Component(s) Backed | Key Invariants Verified |
 | :--- | :--- | :--- | :--- |
-| **AudioSession** | `tests/AudioSessionTest.cpp` | `AudioSession`, `ObserverUtils` | Synchronous getters, `bNotifyNow` snapshot ordering before subsequent deltas, duplicate observer deduplication, `removeObserver`, exception isolation across sibling observers, `1e-4f` float epsilon jitter suppression with exact `0.0f`/`1.0f` boundary preservation, `ControlCapability` transitions (`PendingAuthorization` &rarr; `Full`) |
-| **AudioDevice** | `tests/AudioDeviceTest.cpp` | `AudioDevice`, `ObserverUtils` | Synchronous getters, weak session snapshot map (`getSessions()`), `bNotifyNow` snapshot ordering, session add/remove lifecycle, volume epsilon filtering |
+| **AudioSession** | `tests/AudioSessionTest.cpp` | `AudioSession`, `ObserverUtils` | Synchronous getters, `bNotifyNow` snapshot ordering before subsequent deltas, duplicate observer deduplication, `removeObserver`, exception isolation across sibling observers, `1e-4f` float epsilon jitter suppression with exact `0.0f`/`1.0f` boundary preservation, non-finite level rejection, volume `[0.0, 1.0]` clamping, preserving finite peaks above `1.0`, `ControlCapability` transitions (`PendingAuthorization` &rarr; `Full`) |
+| **AudioDevice** | `tests/AudioDeviceTest.cpp` | `AudioDevice`, `ObserverUtils` | Synchronous getters, weak session snapshot map (`getSessions()`), `bNotifyNow` snapshot ordering, session add/remove lifecycle, volume epsilon filtering, non-finite level rejection, volume `[0.0, 1.0]` clamping, preserving finite peaks above `1.0` |
 | **PeakRate** | `tests/PeakRateTest.cpp` | `PeakRate.h`, `VolumeMixer`, `PeakRouter`, `PeakSink` | The rate ladder and `nearestPeakRate()`, the fastest live rate driving the backend period, re-registering replacing a rate, rates for unregistered observers ignored, expired observers dropping out on the next sample, per-observer max-hold delivery, session IDs on session peaks, unchanged levels skipped, no peaks without a rate or from removed sessions and devices or after the mixer is gone |
 | **VolumeMemory** | `tests/VolumeMemoryTest.cpp` | `AppVolumeKey.h`, `AppVolumeStore`, `VolumeMemory` (backing `MacOSAudioSession`) | Key precedence and one-line keys, clamping and file precision, the file format and its recency order, skipping unreadable lines, refusing foreign files, making the folder, forgetting the oldest past 512 apps, background and final saves, write errors reported, concurrent remembering |
-| **VolumeMixer** | `tests/VolumeMixerTest.cpp` | `VolumeMixer`, `ObserverUtils` | Initial device snapshots on `addObserver(..., true)`, device arrival/removal notifications, `removeObserver` cutoff |
+| **VolumeMixer** | `tests/VolumeMixerTest.cpp` | `VolumeMixer`, `ObserverUtils` | Initial device snapshots on `addObserver(..., true)`, exception isolation during initial device snapshots, device arrival/removal notifications, `removeObserver` cutoff |
 | **NotificationDispatcher** | `tests/NotificationDispatcherTest.cpp` | `NotificationDispatcher` | Strict FIFO execution order, exception recovery without stalling the worker thread, shared `acquire()` singleton identity while alive |
 | **PeriodicWorkThread** | `tests/PeriodicWorkThreadTest.cpp` | `PeriodicWorkThread` | `0ms` paused condition-variable idle state, dynamic period updates (resume and re-pause), clean `stop()` preventing subsequent invocations |
 | **AudioDsp** | `tests/AudioDspTest.cpp` | `AudioDsp` (backing `MacOSProcessTap` RT IOProc) | `stepGain()` linear ramping & exact target snapping, `measurePeak()` across planar and interleaved buffers, mono-to-stereo upmix, smooth ramp to mute, interleaved &harr; planar layout conversions |
+| **AudioBufferView** | `tests/AudioBufferViewTest.cpp` | `AudioBufferView` (backing `MacOSProcessTap` RT IOProc) | Bounds-checked planar & interleaved `AudioBufferView` construction, `kMaxChannels` clamping, buffer offset handling, zero-channel and partial-frame safety |
+| **CoreAudioBufferList** | `tests/CoreAudioBufferListTest.cpp` | `CoreAudioBufferList` (backing `MacOSCoreAudioUtils` / `MacOSProcessTap`) | Bounds checking `mNumberBuffers` against returned byte size before reading buffer headers, overflow-safe channel summation, property array capacity clamping |
 | **ProcessDeviceTracker** | `tests/ProcessDeviceTrackerTest.cpp` | `ProcessDeviceTracker` (backing `MacOSVolumeMixer`) | Ignoring idle never-attached processes, retaining last-known device on pause/detach, dropping exited processes (even if ID later reappears), migrating retained paused processes when default device changes while leaving non-default pinned processes intact, pruning unplugged non-default devices, explicit output device switching, pinned processes (always present on their pinned device while idle, following the devices they actually use while playing, ignored when pinned to an unknown device) |
 | **SystemSounds** | `tests/SystemSoundsTest.cpp` | `isMacOSSystemSoundsProcess()` (backing `MacOSVolumeMixer` and `MacOSAudioSession`) | Recognizing `systemsoundserverd` by executable path, bare name or bundle ID, and not matching other processes or look-alike names |
 | **MacOSProcessPolicy** | `tests/MacOSProcessPolicyTest.cpp` | `isMacOSWebKitHelperProcess()`, `isMacOSTransientSystemProcess()`, `resolveMacOSProcessIdentity()` (backing `MacOSVolumeMixer` and `MacOSAudioSession`) | Transient built-in daemon/CoreServices classification (all 9 path prefixes including active & staged `Incoming/OS` Cryptex roots, `CoreServices/Applications/` carve-out, 17 bundle-ID fallbacks, `systemsoundserverd` exclusion), WebKit XPC helper detection & responsible host `.app` attribution, and identity fallback chain |
@@ -160,6 +162,7 @@ per-test timeout. The downstream install test is labeled `packaging` with a 120-
 | **ConcurrencyStress** | `tests/ConcurrencyStressTest.cpp` | `VolumeMixer`, `AudioDevice`, `AudioSession`, `NotificationDispatcher`, `ObserverUtils` | Parallel writer/reader/ephemeral-observer-churn contention on `AudioSession` and parallel mixer/device/session topology churn (primary target for TSan and ASan+UBSan) |
 | **MockVolumeMixer** | `tests/MockVolumeMixerTest.cpp` | `vmx::mock::MockVolumeMixer` (private `MockAudioDevice`, `MockAudioSession`) | Two devices and two sessions with their names, defaults and volumes; volume and mute changes apply; peaks animate only while an observer asks for a rate |
 | **FakeVolumeMixer** | `tests/FakeVolumeMixerTest.cpp` | `vmx::mock::FakeVolumeMixer`, `FakeAudioDevice`, `FakeAudioSession` | Building devices and sessions, `emit*()` reaching observers, refusing changes with `setFailBackend(true)`, recording the sampling period observers' rates call for, emitted peaks reaching mixer observers |
+| **Fuzz Corpus Replay** | `tests/fuzz/vf*.cpp` + `tests/fuzz/corpus/` | All 12 cross-platform core & extracted units (`vf01_audio_dsp` .. `vf11_buffer_view`, `vf13_buffer_list`) | Replays committed seed corpora without libFuzzer (`fuzz-corpus` CTest label) on all OSes and under `asan` / `tsan`, checking independent oracle properties (DSP invariants, file/store LRU models, slow history model for `ProcessDeviceTracker`, policy invariants, observer stories, `PeakRouter`, `SessionStateCache`, `PeakRate`, `Log` thread-safety, buffer bounds) |
 | **Consumer Smoke** | `tests/consumer_smoke/` + `tests/run_consumer_smoke.cmake` | Exported CMake package (`vmxConfig.cmake`, `vmxTargets.cmake`, `include/vmx/`) | `cmake --install` into an isolated staging prefix, `find_package(vmx CONFIG REQUIRED)` without access to `src/`, zero OS header leakage under strict `-Werror`/`/WX`, linking `vmx::mock` and `vmx::core` + OS frameworks (`CoreAudio`, `Version.lib`), verifying `&vmx::createVolumeMixer` symbol resolution, `SmokeSession` execution, and a `MockVolumeMixer` and `FakeVolumeMixer` from the installed `<vmx/mock/>` headers |
 
 ---
@@ -168,15 +171,16 @@ per-test timeout. The downstream install test is labeled `packaging` with a 120-
 
 `CMakePresets.json` defines standardized presets for local development and sanitizer verification:
 
-| Preset | Build Type | Examples | Tests | Install | Instrumentation |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| `dev` | Debug | ON | ON | ON | None |
-| `release` | Release | ON | ON | ON | None |
-| `asan` | Debug | OFF | ON | OFF | `-fsanitize=address,undefined -fno-omit-frame-pointer -g` |
-| `tsan` | Debug | OFF | ON | OFF | `-fsanitize=thread -fno-omit-frame-pointer -g` |
+| Preset | Build Type | Examples | Tests | Fuzzers | Install | Instrumentation |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| `dev` | Debug | ON | ON | OFF | ON | None |
+| `release` | Release | ON | ON | OFF | ON | None |
+| `asan` | Debug | OFF | ON | OFF | OFF | `-fsanitize=address,undefined -fno-omit-frame-pointer -g` |
+| `tsan` | Debug | OFF | ON | OFF | OFF | `-fsanitize=thread -fno-omit-frame-pointer -g` |
+| `fuzz` | RelWithDebInfo | OFF | OFF | ON | OFF | Clang (`clang` on Linux, Homebrew LLVM on macOS) + `-fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined` |
 
 ```sh
-# Standard debug build + all unit and packaging tests
+# Standard debug build + all unit, fuzz-corpus, and packaging tests
 cmake --preset dev
 cmake --build --preset dev --parallel
 ctest --preset dev
@@ -190,12 +194,18 @@ ctest --preset asan
 cmake --preset tsan
 cmake --build --preset tsan --parallel
 ctest --preset tsan
+
+# Build libFuzzer targets into build/fuzz/fuzz/<name> (VMX_BUILD_FUZZERS=ON)
+cmake --preset fuzz
+cmake --build --preset fuzz --parallel
+./build/fuzz/fuzz/vf01_audio_dsp -max_total_time=30 tests/fuzz/corpus/vf01_audio_dsp
 ```
 
 Filter tests by CTest label when iterating:
 
 ```sh
 ctest --test-dir build/dev -L unit --output-on-failure --parallel
+ctest --test-dir build/dev -L fuzz-corpus --output-on-failure --parallel
 ctest --test-dir build/dev -L packaging --output-on-failure
 ```
 
@@ -240,7 +250,7 @@ digraph CiCdPipelines {
         fontcolor="#431407";
         fontsize=10;
 
-        ci_rerun [label="workflow_run (CI failed / cancelled)\nrerun_unacquired.py\nRetries at most twice if a job\nwas never acquired by a runner", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
+        ci_rerun [label="workflow_run (CI failed / cancelled)\nrerun_unacquired.py\nRetries up to four times if a job\nwas never acquired by a runner", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
     }
 
     subgraph cluster_docs {
@@ -283,19 +293,35 @@ Triggered on pushes to `main`, pull requests targeting `main`, and manual `workf
   - Configures with `-DCMAKE_BUILD_TYPE=Release`, `VMX_BUILD_EXAMPLES=ON`, `VMX_BUILD_TESTS=ON`,
     and `VMX_INSTALL=ON`.
   - Builds the libraries (`vmx::core` and `vmx::mock`), the FTXUI example application (on macOS
-    and Windows), and the GoogleTest suite with strict warnings-as-errors enabled.
-  - Runs all `unit` tests and the `Packaging.FindPackageConsumerSmoke` install/consume verification
-    via `ctest`.
+    and Windows), and the GoogleTest + `fuzz-corpus` replay suites with strict warnings-as-errors enabled.
+  - Runs all `unit` tests, `fuzz-corpus` seed replays, and the `Packaging.FindPackageConsumerSmoke`
+    install/consume verification via `ctest`.
+  - On `ubuntu-latest`, also builds `vmx_src_package` and runs `.github/scripts/check_licensing.py`
+    to verify `LICENSE`, `THIRD_PARTY_NOTICES.md`, `docs/theme/LICENSE`, and the contents of
+    `vmx-src.zip`.
 - **`sanitizers` matrix (`asan`, `tsan` on `ubuntu-latest`)**:
-  - Runs the full GoogleTest suite (including `ConcurrencyStressTest`) under ASan+UBSan and TSan
+  - Runs the full GoogleTest suite (including `ConcurrencyStressTest`) and all `fuzz-corpus`
+    replays (including multi-threaded `vf06`, `vf07`, and `vf10` seeds) under ASan+UBSan and TSan
     using the repository's `CMakePresets.json` definitions.
+- **`fuzz` job (`ubuntu-latest`, pull requests touching `src/` or `include/`)**:
+  - Builds all 12 libFuzzer targets via `cmake --preset fuzz` and runs each target for 30 seconds
+    against its committed seed corpus, uploading any failing input as an artifact.
 - A new push to a pull request cancels that pull request's older run; every push to `main` runs
   in full.
+
+### Scheduled Continuous Fuzzing (`.github/workflows/fuzz.yml`)
+Triggered weekly (`cron: '0 3 * * 0'`) and manually (`workflow_dispatch`) on `ubuntu-latest`:
+
+- Shards all 12 targets (`vf01_audio_dsp` .. `vf11_buffer_view`, `vf13_buffer_list`) across a
+  matrix (`fail-fast: false`).
+- Builds each target with `cmake --preset fuzz`, restores and persists its accumulated corpus in the
+  GitHub Actions cache, runs libFuzzer for 1 hour (`-max_total_time=3600`), and uploads any
+  crashing input as a workflow artifact on failure.
 
 ### Rerunning Jobs That Never Started (`.github/workflows/rerun-unacquired.yml`)
 When GitHub runs short of macOS arm64 runners it cancels a queued job after about 15 minutes
 ("The job was not acquired by Runner of type hosted"). This workflow runs after a `CI` run that
-ends failed or cancelled and reruns it, at most twice, only if one of its jobs never got a runner;
+ends failed or cancelled and reruns it, up to four times, only if one of its jobs never got a runner;
 real failures and runs superseded by a newer push are left alone
 (`.github/scripts/rerun_unacquired.py`, which takes `--dry-run`).
 
@@ -306,8 +332,9 @@ Triggered on pushes to `main`, pull requests targeting `main`, and manual `workf
 - Generates **two clearly delineated documentation sites** with `WARN_AS_ERROR = YES`:
   - **Public API Documentation** (`docs/Doxyfile.public`) &rarr; site root (`/`)
   - **Internal Implementation Documentation** (`docs/Doxyfile.internal`) &rarr; `/internal/`
-- Pull requests run the full documentation build and layout verification as a required quality check
-  without publishing.
+- Pull requests run the full documentation build, layout verification, and licensing check
+  (`.github/scripts/check_licensing.py --docs build/docs/html`, ensuring `docs/theme/LICENSE`
+  is present in both generated sites) as a required quality check without publishing.
 - Pushes to `main` (and manual dispatches) deploy the combined static site automatically to
   **GitHub Pages** via `actions/upload-pages-artifact` and `actions/deploy-pages`.
 
@@ -315,4 +342,5 @@ Triggered on pushes to `main`, pull requests targeting `main`, and manual `workf
 Triggered when a GitHub Release is published:
 
 - Builds the `vmx_src_package` CMake target (`vmx-src.zip`, bundling `include/`, `src/`, `cmake/`,
-  `CMakeLists.txt`, and `LICENSE`) and uploads it as a release asset.
+  `CMakeLists.txt`, and `LICENSE`), verifies licensing and archive contents via
+  `.github/scripts/check_licensing.py --zip build/vmx-src.zip`, and uploads it as a release asset.

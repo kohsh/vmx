@@ -21,6 +21,8 @@ add_executable(vmx_tests
     VolumeMixerTest.cpp
     PeriodicWorkThreadTest.cpp
     AudioDspTest.cpp
+    AudioBufferViewTest.cpp
+    CoreAudioBufferListTest.cpp
     LogTest.cpp
     MacOSProcessPolicyTest.cpp
     ProcessDeviceTrackerTest.cpp
@@ -75,3 +77,5 @@ if (VMX_INSTALL)
         TIMEOUT 120
     )
 endif()
+
+add_subdirectory(fuzz)

@@ -60,8 +60,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", required=True)
     parser.add_argument("--run", required=True)
-    parser.add_argument("--max-attempts", type=int, default=3,
-                        help="don't rerun a run already on this attempt (default 3)")
+    parser.add_argument("--max-attempts", type=int, default=5,
+                        help="don't rerun a run already on this attempt (default 5)")
     parser.add_argument("--dry-run", action="store_true", help="say what would happen, rerun nothing")
     args = parser.parse_args()
 

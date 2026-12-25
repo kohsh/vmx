@@ -1,6 +1,6 @@
 # Licensing Compliance Plan: vmx
 
-**Status:** proposed (2026-12-24). Nothing here is implemented yet.
+**Status:** implemented (2026-12-25). All items (VL-01 through VL-03) are complete.
 
 `vmx` is MIT-licensed ([`LICENSE`](../../LICENSE)). A compliance audit across
 `vmx`, [Embr](https://github.com/kohsh/embr), and
@@ -26,11 +26,11 @@ and
 Priority: **P1** is a missing required notice in distributed artifacts, **P2**
 is a repository/docs-site attribution gap, **P3** is regression prevention.
 
-| ID | Pri | Scope | Finding | Action |
-| :-- | :-- | :-- | :-- | :-- |
-| VL-01 | P2 | Repo root (`THIRD_PARTY_NOTICES.md`) | `vmx` has no `THIRD_PARTY_NOTICES.md` documenting its vendored docs theme (`docs/theme/`, `doxygen-awesome-css`, MIT) or its optional `FetchContent` example/test dependencies. | Add `THIRD_PARTY_NOTICES.md` at the repo root listing `doxygen-awesome-css` (MIT, vendored in `docs/theme/`) and the optional example/test dependencies (`FTXUI`, `CLI11`, `{fmt}`, `GoogleTest`), explicitly noting that `vmx::core` has zero third-party library dependencies. |
-| VL-02 | P2 | Doxygen site (`docs/Doxyfile.common`) | `docs/theme/doxygen-awesome.css` and `docs/theme/doxygen-awesome-darkmode-toggle.js` are published with the Doxygen HTML site, carrying `SPDX-License-Identifier: MIT` and copyright headers, but `docs/theme/LICENSE` (the full MIT permission notice) is not copied into the generated site. | Add `docs/theme/LICENSE` to `HTML_EXTRA_FILES` in `docs/Doxyfile.common` (under a distinct filename if needed, e.g. `doxygen-awesome-LICENSE` or via `docs/theme/`) so every published docs build ships the full MIT text. |
-| VL-03 | P3 | Release & docs CI (`.github/workflows/release.yml`, CI workflow) | No automated check prevents unattributed third-party files from entering `vmx-src.zip` or drops of `docs/theme/LICENSE`. | Add a lightweight CI verification step asserting `LICENSE`, `THIRD_PARTY_NOTICES.md`, and `docs/theme/LICENSE` exist, that the generated Doxygen output contains the `doxygen-awesome-css` MIT license text, and that `vmx-src.zip` includes only `vmx`'s own source paths and `LICENSE`. |
+| ID | Pri | Scope | Finding | Action | Status |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| VL-01 | P2 | Repo root (`THIRD_PARTY_NOTICES.md`) | `vmx` has no `THIRD_PARTY_NOTICES.md` documenting its vendored docs theme (`docs/theme/`, `doxygen-awesome-css`, MIT) or its optional `FetchContent` example/test dependencies. | Add `THIRD_PARTY_NOTICES.md` at the repo root listing `doxygen-awesome-css` (MIT, vendored in `docs/theme/`) and the optional example/test dependencies (`FTXUI`, `CLI11`, `{fmt}`, `GoogleTest`), explicitly noting that `vmx::core` has zero third-party library dependencies. | **Done** |
+| VL-02 | P2 | Doxygen site (`docs/Doxyfile.common`) | `docs/theme/doxygen-awesome.css` and `docs/theme/doxygen-awesome-darkmode-toggle.js` are published with the Doxygen HTML site, carrying `SPDX-License-Identifier: MIT` and copyright headers, but `docs/theme/LICENSE` (the full MIT permission notice) is not copied into the generated site. | Add `docs/theme/LICENSE` to `HTML_EXTRA_FILES` in `docs/Doxyfile.common` (under a distinct filename if needed, e.g. `doxygen-awesome-LICENSE` or via `docs/theme/`) so every published docs build ships the full MIT text. | **Done** |
+| VL-03 | P3 | Release & docs CI (`.github/workflows/release.yml`, CI workflow) | No automated check prevents unattributed third-party files from entering `vmx-src.zip` or drops of `docs/theme/LICENSE`. | Add a lightweight CI verification step asserting `LICENSE`, `THIRD_PARTY_NOTICES.md`, and `docs/theme/LICENSE` exist, that the generated Doxygen output contains the `doxygen-awesome-css` MIT license text, and that `vmx-src.zip` includes only `vmx`'s own source paths and `LICENSE`. | **Done** |
 
 ## Implementation notes
 

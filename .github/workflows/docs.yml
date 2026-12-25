@@ -50,6 +50,7 @@ jobs:
           test -f build/docs/html/internal/windows_architecture.html
           test -f build/docs/html/internal/testing_and_ci.html
           test -f build/docs/html/internal/group__internal__impl.html
+          python3 .github/scripts/check_licensing.py --repo . --docs build/docs/html
           touch build/docs/html/.nojekyll
 
       - name: Configure GitHub Pages

@@ -5,7 +5,7 @@ name: Rerun Unacquired Jobs
 # when GitHub's macOS arm64 runners run short; the jobs never ran, so a rerun
 # loses nothing. Real failures and runs superseded by a newer push are left
 # alone (.github/scripts/rerun_unacquired.py), and a run is retried at most
-# twice. workflow_run always runs this file from main.
+# four times. workflow_run always runs this file from main.
 on:
   workflow_run:
     workflows: [ "CI" ]
