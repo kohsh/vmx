@@ -115,7 +115,7 @@ jobs:
 
       - name: Upload failing fuzz input
         if: failure() && steps.changes.outputs.run == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pr-fuzz-failures
           path: fuzz-artifacts/

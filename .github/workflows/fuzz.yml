@@ -44,7 +44,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends clang
 
       - name: Restore fuzz corpus cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: fuzz-corpus/${{ matrix.target }}
           key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
@@ -56,18 +56,25 @@ jobs:
           cmake --preset fuzz
           cmake --build --preset fuzz --target ${{ matrix.target }}
 
+      # In slices of ten minutes, each a new process that keeps the corpus:
+      # AddressSanitizer holds on to a few hundred bytes for every thread ever
+      # started, and the targets that start threads used up 2 GB in half an hour.
       - name: Run ${{ matrix.target }}
+        env:
+          SECONDS_IN_ALL: ${{ inputs.max_total_time || '3600' }}
         run: |
           mkdir -p "fuzz-corpus/${{ matrix.target }}" fuzz-artifacts
-          "build/fuzz/fuzz/${{ matrix.target }}" \
-            -max_total_time="${{ inputs.max_total_time || '3600' }}" \
-            -artifact_prefix="fuzz-artifacts/${{ matrix.target }}-" \
-            "fuzz-corpus/${{ matrix.target }}" \
-            "tests/fuzz/corpus/${{ matrix.target }}"
+          for (( left = SECONDS_IN_ALL; left > 0; left -= 600 )); do
+            "build/fuzz/fuzz/${{ matrix.target }}" \
+              -max_total_time="$(( left < 600 ? left : 600 ))" \
+              -artifact_prefix="fuzz-artifacts/${{ matrix.target }}-" \
+              "fuzz-corpus/${{ matrix.target }}" \
+              "tests/fuzz/corpus/${{ matrix.target }}"
+          done
 
       - name: Upload failing input
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fuzz-failure-${{ matrix.target }}
           path: fuzz-artifacts/
