@@ -156,6 +156,18 @@ toneWave()
     return path;
 }
 
+/** Starts an app and sets its volume like a mixer would: PipeWire 0.3 ignores the volume an app asks for. */
+std::unique_ptr<Player>
+startPlayer(const std::string &sink, const std::string &arguments, int percent)
+{
+    const auto streams = [] { return std::stoi(run("pactl list short sink-inputs | wc -l")); };
+    const int before = streams();
+    auto pPlayer = std::make_unique<Player>(sink, arguments);
+    EXPECT_TRUE(eventually([&] { return streams() == before + 1; }));
+    run("pactl set-sink-input-volume $(pactl list short sink-inputs | cut -f1 | sort -n | tail -1) " + std::to_string(percent) + "%");
+    return pPlayer;
+}
+
 class PeakObserver : public vmx::VolumeMixer::Observer
 {
 public:
@@ -302,11 +314,11 @@ TEST_F(LinuxBackendTest, GoesAboveOneHundredPercent)
 
 TEST_F(LinuxBackendTest, ShowsAndControlsApps)
 {
-    const Player music("first", "--client-name=Music --volume=32768");
+    const auto pPlayer = startPlayer("first", "--client-name=Music", 50);
     const auto pMusic = waitForSession("first", "Music");
     ASSERT_NE(pMusic, nullptr);
-    EXPECT_EQ(pMusic->getProcessId(), static_cast<uint32_t>(music.pid()));
-    EXPECT_TRUE(near(pMusic->getVolume(), 0.5f));
+    EXPECT_EQ(pMusic->getProcessId(), static_cast<uint32_t>(pPlayer->pid()));
+    EXPECT_TRUE(eventually([&] { return near(pMusic->getVolume(), 0.5f); }));
     EXPECT_FALSE(pMusic->isSystemSounds());
     EXPECT_TRUE(pMusic->canControlVolume());
     EXPECT_TRUE(eventually([&] { return pMusic->getState() == vmx::AudioSession::State::Active; }));
@@ -333,8 +345,8 @@ TEST_F(LinuxBackendTest, GroupsTheStreamsOfOneApp)
 {
     // Two tabs of one browser: the same process, at 80 % and 40 %
     const std::string process = "--client-name=Browser --property=application.process.id=4242 ";
-    const Player tab1("first", process + "--volume=52429");
-    const Player tab2("first", process + "--volume=26214");
+    const auto pTab1 = startPlayer("first", process, 80);
+    const auto pTab2 = startPlayer("first", process, 40);
     const Player beep1("first", "--property=media.role=event");
     const Player beep2("first", "--property=media.role=event");
 
@@ -368,7 +380,7 @@ TEST_F(LinuxBackendTest, FollowsAnAppToAnotherDevice)
 TEST_F(LinuxBackendTest, MeasuresPeaks)
 {
     const Player music("first", "--client-name=Peaky");
-    const Player quiet("first", "--client-name=Quiet --volume=32768");
+    const auto pQuietPlayer = startPlayer("first", "--client-name=Quiet", 50);
     const auto pMusic = waitForSession("first", "Peaky");
     const auto pQuiet = waitForSession("first", "Quiet");
     ASSERT_TRUE(pMusic && pQuiet);
@@ -402,7 +414,7 @@ TEST_F(LinuxBackendTest, MetersNeverSilenceAnApp)
     std::unique_ptr<Player> pPlayer;
     if (std::string(getenv("VMX_TEST_SERVER")) == "pipewire")
     {
-        pPlayer = std::make_unique<Player>("", "", "pw-play --target first " + toneWave());
+        pPlayer = std::make_unique<Player>("", "", "pw-play " + toneWave());
     }
     else
     {
