@@ -199,7 +199,8 @@ private: /* Members */
  * @brief Creates a VolumeMixer implementation for the current operating system.
  * @ingroup public_api
  *
- * Supported platforms: Windows (WASAPI) and macOS (CoreAudio). A process
+ * Supported platforms: Windows (WASAPI), macOS (CoreAudio) and Linux (PipeWire
+ * and PulseAudio, through the system's libpulse). A process
  * should make one mixer and share it (a `std::shared_ptr` will do): each
  * mixer watches the whole system, and on macOS each taps every app's audio.
  *

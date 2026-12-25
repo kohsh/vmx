@@ -25,7 +25,7 @@ def check_repo_files(repo: Path) -> str:
             fail(f"Missing or empty required license file: {rel}")
 
     notices = (repo / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-    for needle in ("doxygen-awesome-css", "FTXUI", "CLI11", "{fmt}", "GoogleTest"):
+    for needle in ("doxygen-awesome-css", "FTXUI", "CLI11", "{fmt}", "GoogleTest", "libpulse"):
         if needle not in notices:
             fail(f"THIRD_PARTY_NOTICES.md does not mention {needle}")
 

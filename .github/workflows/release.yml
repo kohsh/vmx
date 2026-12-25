@@ -21,6 +21,7 @@ jobs:
           cmake -S . -B build
           -DVMX_BUILD_EXAMPLES=OFF
           -DVMX_BUILD_TESTS=OFF
+          -DVMX_LINUX_PULSE=OFF
 
       - name: Package source code
         run: cmake --build build --target vmx_src_package

@@ -12,7 +12,7 @@
 
 **vmx** (*Volume Mixer*) is a cross-platform C++20 library for discovering audio output devices,
 monitoring and controlling master and per-application audio sessions, and sampling peak levels on
-**Windows (WASAPI)** and **macOS (CoreAudio / Process Taps)** without leaking OS headers to consumers.
+**Windows (WASAPI)**, **macOS (CoreAudio / Process Taps)** and **Linux (PipeWire / PulseAudio)** without leaking OS headers to consumers.
 
 @htmlonly
 <div class="vmx-nav-cards">
@@ -30,7 +30,7 @@ monitoring and controlling master and per-application audio sessions, and sampli
   </a>
   <a class="vmx-nav-card" href="internal/index.html">
     <span class="vmx-nav-card-title">Internal Implementation Docs &rarr;</span>
-    <span class="vmx-nav-card-desc">Contributor deep dives covering core infrastructure, DSP, macOS CoreAudio, and Windows WASAPI internals.</span>
+    <span class="vmx-nav-card-desc">Contributor deep dives covering core infrastructure, DSP, macOS CoreAudio, Windows WASAPI, and Linux libpulse internals.</span>
   </a>
 </div>
 @endhtmlonly

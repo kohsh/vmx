@@ -1,6 +1,6 @@
 # Linux Backend Plan: vmx
 
-**Status:** agreed 2026-12-25; not started. VMX Deck's half is
+**Status:** phases 0 to 4 are done (2026-12-25), apart from the release. VMX Deck's half is
 [its own plan](https://github.com/kohsh/vmx-deck/blob/main/docs/future_work/linux_plan.md).
 Both are released together.
 
@@ -128,6 +128,17 @@ unsupported as today.
 | 3 | Peaks | A tone of known level reads right; no streams are left when nobody asks |
 | 4 | Fuzz targets VF-15 (`PulseStreamPolicy`) and VF-16 (`PulseObjectTracker`), a stress test under TSan, `docs/linux-architecture.md`, notices, SBOM, release | An hour each without a finding |
 | 5 | VMX Deck, in its own plan. Then both releases | A deck changes real volumes on Linux |
+
+### What phase 0 found
+
+| Assumption | Result |
+| :-- | :-- |
+| The peak of a single sink input can be read | Yes, exactly, on PipeWire and PulseAudio |
+| Short chunks give a smooth meter | **No.** On PipeWire 1.0, asking for 25 ms or less can silence native programs, and asking for only 40 values a second loses some. The backend asks for 50 ms and 200 values |
+| Apps say who they are | Native PipeWire programs have no `application.process.id`. `pipewire.sec.pid` fills in |
+| A meter can always be removed | **No.** On an idle device PipeWire never completes it, and libpulse can't remove it. Idle devices get none |
+
+Details are in [the Linux page](../linux-architecture.md).
 
 ## Testing
 

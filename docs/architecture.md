@@ -1,9 +1,10 @@
 # Internal Architecture & Core Infrastructure {#internal_architecture}
 
 `vmx` presents a uniform, thread-safe, C++20 object model (`VolumeMixer` &rarr; `AudioDevice`
-&rarr; `AudioSession`) on top of two fundamentally different operating-system audio stacks:
-**macOS CoreAudio** (a low-level HAL with no native per-app volume mixer) and **Windows WASAPI**
-(a COM-based audio policy engine with strict apartment and re-entrancy rules).
+&rarr; `AudioSession`) on top of three different operating-system audio stacks:
+**macOS CoreAudio** (a low-level HAL with no native per-app volume mixer), **Windows WASAPI**
+(a COM-based audio policy engine with strict apartment and re-entrancy rules), and **PulseAudio and
+PipeWire** on Linux (a sound server that mixes per app, reached over a socket).
 
 This page documents the shared architectural foundation under `src/`—the public/internal boundary,
 the cross-platform abstraction gap, state ownership and lock discipline, asynchronous FIFO observer
@@ -14,6 +15,7 @@ decisions, see:
   and macOS 14.2+ `MacOSProcessTap` / TCC / real-time DSP architecture.
 - @ref windows_architecture — WASAPI/MMDevice endpoint filtering, COM apartment & exception
   firewalls, and two-phase dormant session teardown.
+- @ref linux_architecture — libpulse opened at run time, one session per app, and peak meters.
 - @ref testing_and_ci — Test boundaries, the Humble Object extraction strategy, sanitizer suites,
   and CI/CD workflows.
 
@@ -156,7 +158,7 @@ digraph VmxComposition {
 The central architectural challenge of `vmx` is that **Windows WASAPI** and **macOS CoreAudio**
 expose opposite abstractions for nearly every concept in a volume mixer. The table below summarizes
 how each platform deviates from the unified `vmx` contract and which internal mechanism bridges the
-gap.
+gap. Linux deviates least, and has its own table in @ref linux_architecture.
 
 | VMX Abstraction | macOS CoreAudio Reality | macOS Molding Strategy | Windows WASAPI Reality | Windows Molding Strategy |
 | :--- | :--- | :--- | :--- | :--- |
@@ -407,4 +409,5 @@ Because logging calls are sprinkled across hot backend paths and observer error 
   and macOS 14.2+ `MacOSProcessTap` / TCC / real-time DSP
 - @ref windows_architecture — Windows WASAPI / MMDevice filtering, COM adapters, and two-phase
   dormant session teardown
+- @ref linux_architecture — libpulse on PipeWire and PulseAudio, app grouping, and peak meters
 - @ref testing_and_ci — Test boundaries, Humble Object coverage map, sanitizers, and CI workflows

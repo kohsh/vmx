@@ -34,6 +34,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Install libpulse's headers
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update || echo "::warning::apt-get update failed; installing from the cached package lists"
+          sudo apt-get install -y --no-install-recommends libpulse-dev
+
       - name: Configure
         run: >
           cmake -S . -B build
@@ -66,6 +72,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Install libpulse's headers
+        run: |
+          sudo apt-get update || echo "::warning::apt-get update failed; installing from the cached package lists"
+          sudo apt-get install -y --no-install-recommends libpulse-dev
+
       - name: Configure (${{ matrix.preset }})
         run: cmake --preset ${{ matrix.preset }}
 
@@ -74,6 +85,38 @@ jobs:
 
       - name: Test (${{ matrix.preset }})
         run: ctest --preset ${{ matrix.preset }}
+
+  # The Linux backend against real sound servers with virtual devices.
+  linux-backend:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-22.04, ubuntu-24.04 ]
+        preset: [ dev, asan, tsan ]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the sound servers
+        run: |
+          sudo apt-get update || echo "::warning::apt-get update failed; installing from the cached package lists"
+          sudo apt-get install -y --no-install-recommends \
+            libpulse-dev pulseaudio pulseaudio-utils pipewire pipewire-bin pipewire-pulse wireplumber dbus
+
+      - name: Build
+        run: |
+          cmake --preset ${{ matrix.preset }} -DVMX_BUILD_EXAMPLES=OFF
+          cmake --build --preset ${{ matrix.preset }} --target vmx_linux_tests
+
+      # Three times, as the order of events varies. A skipped test would pass, so ask for the server's name.
+      - name: Test with PipeWire and PulseAudio
+        run: |
+          for server in pipewire pulseaudio; do
+            command -v "$server"
+            ctest --preset ${{ matrix.preset }} -R "LinuxBackend.$server" --repeat until-fail:3 --output-on-failure
+          done
 
   fuzz:
     if: github.event_name == 'pull_request'
@@ -97,7 +140,7 @@ jobs:
         if: steps.changes.outputs.run == 'true'
         run: |
           sudo apt-get update || echo "::warning::apt-get update failed; installing from the cached package lists"
-          sudo apt-get install -y --no-install-recommends clang
+          sudo apt-get install -y --no-install-recommends clang libpulse-dev
 
       - name: Configure and build fuzz targets
         if: steps.changes.outputs.run == 'true'

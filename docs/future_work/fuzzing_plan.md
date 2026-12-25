@@ -1,6 +1,6 @@
 # Fuzzing Plan: vmx
 
-**Status:** done (2026-12-25). Every item is implemented, and all 13 targets
+**Status:** done (2026-12-25). Every item is implemented, and all 13 planned targets
 ran for an hour each in CI without a finding. The weekly run repeats that.
 
 `vmx` has no network code and reads one file of its own. What it can't
@@ -48,6 +48,15 @@ even without the fuzzer.
 | VF-12 | P1 | The version resource lookup in `WindowsAudioSession.cpp` | A function from resource bytes to a description, with `VerQueryValueW()` behind it | Never reads past the resource; the result is valid UTF-8 or the fallback path. The bytes come from whatever program is playing sound |
 | VF-13 | P2 | `getOutputChannelCount()`, `getInputBufferCount()` and the property readers in `MacOSCoreAudioUtils.h` | A checked reader for the returned list | The buffer count is checked against the bytes the OS returned, before anything is read |
 | VF-14 | P3 | `win::utf8Encode()`, `macos::cfStringToUtf8()` | None; run on their own system | Valid UTF-8 for any input, broken surrogates included |
+
+### Added with the Linux backend
+
+| ID | Pri | Interface | Input | Must always hold |
+| :-- | :-- | :-- | :-- | :-- |
+| VF-15 | P2 | `pulse::identifyApp()`, volume conversion and scaling, `PulseMeterBuffer` | What streams say about themselves, channel volumes, bursts of peaks | Key and name never empty; two sandboxed apps never share a session; the loudest channel lands exactly on its target; no peak is lost |
+| VF-16 | P2 | `pulse::PulseObjectTracker` | A pretend server's events, with late answers | Every stream is in exactly one session; once everything has arrived, it agrees with the server |
+
+Each found the three bugs planted in the code it covers.
 
 VF-12 went further than planned: `src/VersionResource.h` reads the resource
 itself instead of calling `VerQueryValueW()`. That makes it portable, so it is

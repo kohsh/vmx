@@ -7,6 +7,11 @@ pure C++20 and links only against standard platform system libraries and
 frameworks (CoreAudio, AudioToolbox, CoreFoundation, and Foundation on macOS;
 WASAPI and Version on Windows).
 
+On Linux it uses the system's **libpulse** (LGPL-2.1-or-later,
+https://www.freedesktop.org/wiki/Software/PulseAudio/). It opens the installed
+library at run time with `dlopen()`, and doesn't link to, contain or ship it.
+Building needs libpulse's headers, which aren't in this repository either.
+
 The source release archive (`vmx-src.zip`) packages only `vmx`'s own source and
 build files (`include/`, `src/`, `cmake/`, `CMakeLists.txt`, and `LICENSE`)
 under the [MIT License](LICENSE).
