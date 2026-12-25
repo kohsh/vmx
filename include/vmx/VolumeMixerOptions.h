@@ -31,7 +31,7 @@ struct VolumeMixerOptions
      * written a moment after a change and when the mixer is destroyed, and
      * its folder is created if needed. Mute is not remembered.
      *
-     * Only macOS acts on it: Windows itself remembers app volumes.
+     * Only macOS acts on it: Windows and Linux remember app volumes themselves.
      * See VolumeMixer::volumeMemoryError() for problems with the file.
      */
     std::filesystem::path volumeMemoryFile;

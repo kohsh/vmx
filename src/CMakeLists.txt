@@ -4,6 +4,20 @@ if (APPLE)
     enable_language(OBJCXX)
 endif()
 
+# The Linux backend opens the system's libpulse at run time. Only its headers are
+# needed here: nothing links to it, and nothing of it ends up in a program.
+set(VMX_LINUX_PULSE_ENABLED OFF)
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND VMX_LINUX_PULSE)
+    find_path(VMX_PULSE_INCLUDE_DIR pulse/pulseaudio.h)
+    if (NOT VMX_PULSE_INCLUDE_DIR)
+        message(FATAL_ERROR
+            "vmx needs libpulse's headers on Linux. Install libpulse-dev (Debian, Ubuntu), "
+            "pulseaudio-libs-devel (Fedora) or libpulse (Arch), or configure with "
+            "-DVMX_LINUX_PULSE=OFF to build without a Linux backend.")
+    endif()
+    set(VMX_LINUX_PULSE_ENABLED ON)
+endif()
+
 add_library(vmx_core
     AudioDevice.cpp
     AudioSession.cpp
@@ -26,6 +40,9 @@ add_library(vmx_core
     MacOSProcessPolicy.h
     PeriodicWorkThread.h
     ProcessDeviceTracker.h
+    PulseMeterBuffer.h
+    PulseObjectTracker.h
+    PulseStreamPolicy.h
     SessionStateCache.h
     SystemSounds.h
     VersionResource.h
@@ -55,6 +72,18 @@ add_library(vmx_core
        MacOSVolumeMixer.cpp
        MacOSVolumeMixer.h
     >
+    $<$<BOOL:${VMX_LINUX_PULSE_ENABLED}>:
+       LinuxAudioDevice.cpp
+       LinuxAudioDevice.h
+       LinuxAudioSession.cpp
+       LinuxAudioSession.h
+       LinuxPulseApi.cpp
+       LinuxPulseApi.h
+       LinuxPulseClient.cpp
+       LinuxPulseClient.h
+       LinuxVolumeMixer.cpp
+       LinuxVolumeMixer.h
+    >
 )
 
 add_library(vmx::core ALIAS vmx_core)
@@ -72,6 +101,12 @@ if (APPLE)
         "-framework CoreFoundation"
         "-framework Foundation"
     )
+endif()
+
+if (VMX_LINUX_PULSE_ENABLED)
+    target_compile_definitions(vmx_core PRIVATE VMX_LINUX_PULSE)
+    target_include_directories(vmx_core SYSTEM PRIVATE ${VMX_PULSE_INCLUDE_DIR})
+    target_link_libraries(vmx_core PRIVATE ${CMAKE_DL_LIBS})
 endif()
 
 target_include_directories(vmx_core

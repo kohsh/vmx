@@ -210,7 +210,7 @@ VolumeMixer::removeDevice
     );
 }
 
-#if !defined(_WIN32) && !defined(__APPLE__)
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(VMX_LINUX_PULSE)
 std::unique_ptr<VolumeMixer>
 createVolumeMixer(const VolumeMixerOptions & /*options*/)
 {

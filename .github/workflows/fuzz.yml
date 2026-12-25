@@ -35,6 +35,8 @@ jobs:
           - vf11_buffer_view
           - vf12_version_resource
           - vf13_buffer_list
+          - vf15_pulse_policy
+          - vf16_pulse_tracker
 
     runs-on: ubuntu-latest
 

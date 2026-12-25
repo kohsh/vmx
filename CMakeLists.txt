@@ -21,6 +21,8 @@ project(
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
+option(VMX_LINUX_PULSE "build the Linux backend; needs libpulse's headers" ON)
+
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     option(VMX_BUILD_EXAMPLES    "whether or not examples should be built" ON)
     option(VMX_BUILD_TESTS       "whether or not unit tests should be built" ON)

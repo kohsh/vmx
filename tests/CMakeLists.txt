@@ -26,6 +26,7 @@ add_executable(vmx_tests
     LogTest.cpp
     MacOSProcessPolicyTest.cpp
     ProcessDeviceTrackerTest.cpp
+    PulseBackendLogicTest.cpp
     SessionStateCacheTest.cpp
     SystemSoundsTest.cpp
     TextEncodingTest.cpp
@@ -79,6 +80,24 @@ if (VMX_INSTALL)
         LABELS "packaging"
         TIMEOUT 120
     )
+endif()
+
+# The Linux backend against real sound servers with virtual devices. Skipped where
+# the server isn't installed.
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND VMX_LINUX_PULSE)
+    add_executable(vmx_linux_tests linux/LinuxBackendTest.cpp)
+    target_link_libraries(vmx_linux_tests PRIVATE vmx::core PRIVATE GTest::gtest_main)
+    target_compile_options(vmx_linux_tests PRIVATE -Wall -Wextra -Wpedantic -Werror -Wshadow)
+    foreach (server IN ITEMS pipewire pulseaudio)
+        set(script ${CMAKE_CURRENT_SOURCE_DIR}/linux/sound_server.sh)
+        add_test(NAME LinuxBackend.${server} COMMAND ${script} run $<TARGET_FILE:vmx_linux_tests>)
+        set_tests_properties(LinuxBackend.${server} PROPERTIES
+            ENVIRONMENT "VMX_TEST_SERVER=${server};VMX_TEST_SERVER_SCRIPT=${script}"
+            LABELS "integration"
+            SKIP_RETURN_CODE 77
+            TIMEOUT 240
+        )
+    endforeach()
 endif()
 
 add_subdirectory(fuzz)
