@@ -97,6 +97,12 @@ PeakRouter::onPeak
     float peak
 )
 {
+    const auto sanitized = sanitizePeak(peak);
+    if (!sanitized)
+    {
+        return;
+    }
+    peak = *sanitized;
     const std::lock_guard<std::mutex> lock(m_mutex);
     if (pruneLocked())
     {

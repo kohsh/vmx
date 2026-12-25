@@ -129,7 +129,7 @@ public: /* Methods */
     /** @brief Returns true if the session is currently muted. */
     bool isMuted() const;
 
-    /** @brief Returns the most recent normalized peak amplitude sample in [0.0, 1.0]. */
+    /** @brief Returns the most recent non-negative peak amplitude sample (finite values above 1.0 are preserved). */
     float getPeak() const;
 
     /** @brief Returns the OS process identifier (PID) of the owning process, or 0 if unavailable. */
@@ -151,7 +151,8 @@ public: /* Virtual Methods */
     /**
      * @brief Requests a change to the session's volume level.
      *
-     * Values outside [0.0, 1.0] are clamped by the backend.
+     * Non-finite values (NaN, infinity) are ignored; finite values outside [0.0, 1.0]
+     * are clamped.
      *
      * @param volume Desired normalized volume in [0.0, 1.0].
      * @return true if the backend accepted the change, false on failure or unsupported control.
@@ -185,15 +186,24 @@ protected: /* Methods */
     void updateIconPath(std::string iconPath);
     /** @brief Updates the cached playback state and notifies observers if changed. */
     void updateState(State state);
-    /** @brief Updates the cached volume (with epsilon suppression) and notifies observers if changed. */
+    /**
+     * @brief Updates the cached volume and notifies observers if changed.
+     *
+     * Non-finite values (NaN, infinity) are ignored, keeping the last valid value
+     * without notifying observers. Finite values are clamped to [0.0, 1.0] and
+     * subjected to epsilon suppression.
+     */
     void updateVolume(float volume);
     /** @brief Updates the cached mute state and notifies observers if changed. */
     void updateMute(bool bMuted);
     /**
      * @brief Records a new peak sample and passes it to the owning mixer.
      *
-     * The mixer delivers peaks to its observers at each one's own PeakRate
-     * (see VolumeMixer::Observer::onPeakSample()); getPeak() returns the latest.
+     * Non-finite values (NaN, infinity) are ignored, keeping the last valid value
+     * without notifying observers. Negative finite values are clamped to 0.0, and
+     * finite peaks above 1.0 are preserved. The mixer delivers peaks to its observers
+     * at each one's own PeakRate (see VolumeMixer::Observer::onPeakSample());
+     * getPeak() returns the latest.
      */
     void updatePeakSample(float peak);
     /** @brief Updates the cached OS process identifier (PID). */

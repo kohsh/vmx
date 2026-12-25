@@ -1,5 +1,6 @@
 #include "TestHelpers.h"
 
+#include <limits>
 #include <memory>
 
 using ::testing::_;
@@ -73,5 +74,59 @@ TEST(AudioDeviceTest, FloatEpsilonSuppressesDeviceVolumeJitter)
     device->addObserver(obs, false);
     device->changeVolume(0.50005f); // suppressed
     device->changeVolume(0.6f);     // delivered
+    flushDispatcher();
+}
+
+TEST(AudioDeviceTest, IgnoresNonFiniteLevelsClampsVolumesAndKeepsPeaksAboveOne)
+{
+    auto device = std::make_shared<FakeAudioDevice>();
+    auto mixer = std::make_shared<vmx::test::FakeVolumeMixer>();
+    mixer->attachDevice("dev", device);
+
+    auto devObs = std::make_shared<NiceMock<MockDeviceObserver>>();
+    auto mixObs = std::make_shared<NiceMock<vmx::test::MockMixerObserver>>();
+    device->changeVolume(0.4f);
+    device->setPeak(0.25f);
+    device->addObserver(devObs, false);
+    mixer->addObserver(mixObs, false, vmx::PeakRate::Hz40);
+
+    {
+        InSequence seq;
+        EXPECT_CALL(*devObs, onVolumeChange(FloatNear(1.0f, 1e-6f)));
+        EXPECT_CALL(*devObs, onVolumeChange(FloatNear(0.0f, 1e-6f)));
+    }
+    {
+        InSequence seq;
+        EXPECT_CALL(*mixObs, onPeakSample("dev", "", FloatNear(1.5f, 1e-6f)));
+        EXPECT_CALL(*mixObs, onPeakSample("dev", "", FloatNear(0.0f, 1e-6f)));
+    }
+
+    const float qnan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+
+    device->changeVolume(qnan);
+    EXPECT_FLOAT_EQ(device->getVolume(), 0.4f);
+    device->changeVolume(inf);
+    EXPECT_FLOAT_EQ(device->getVolume(), 0.4f);
+    device->changeVolume(-inf);
+    EXPECT_FLOAT_EQ(device->getVolume(), 0.4f);
+
+    device->changeVolume(2.5f);
+    EXPECT_FLOAT_EQ(device->getVolume(), 1.0f);
+    device->changeVolume(-0.5f);
+    EXPECT_FLOAT_EQ(device->getVolume(), 0.0f);
+
+    device->setPeak(qnan);
+    EXPECT_FLOAT_EQ(device->getPeak(), 0.25f);
+    device->setPeak(inf);
+    EXPECT_FLOAT_EQ(device->getPeak(), 0.25f);
+    device->setPeak(-inf);
+    EXPECT_FLOAT_EQ(device->getPeak(), 0.25f);
+
+    device->setPeak(1.5f);
+    EXPECT_FLOAT_EQ(device->getPeak(), 1.5f);
+    device->setPeak(-0.3f);
+    EXPECT_FLOAT_EQ(device->getPeak(), 0.0f);
+
     flushDispatcher();
 }

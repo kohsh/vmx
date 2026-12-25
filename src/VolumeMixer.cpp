@@ -76,7 +76,9 @@ VolumeMixer::addObserver
                 {
                     for (const auto &entry : devices)
                     {
-                        obs->onAudioDeviceAdded(entry.first, entry.second);
+                        detail::invokeObserverSafely([&obs, &entry]() {
+                            obs->onAudioDeviceAdded(entry.first, entry.second);
+                        });
                     }
                 }
             }

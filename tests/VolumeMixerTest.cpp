@@ -1,10 +1,12 @@
 #include "TestHelpers.h"
 
 #include <memory>
+#include <stdexcept>
 
 using ::testing::_;
 using ::testing::InSequence;
 using ::testing::NiceMock;
+using ::testing::Throw;
 using vmx::test::FakeAudioDevice;
 using vmx::test::FakeVolumeMixer;
 using vmx::test::MockMixerObserver;
@@ -47,5 +49,24 @@ TEST(VolumeMixerTest, RemoveObserverStopsDeviceNotifications)
     mixer->addObserver(obs, false);
     mixer->removeObserver(obs);
     mixer->attachDevice("dev-1", dev1);
+    flushDispatcher();
+}
+
+TEST(VolumeMixerTest, ThrowingOnInitialDeviceSnapshotStillDeliversRemainingDevices)
+{
+    auto mixer = std::make_shared<FakeVolumeMixer>();
+    auto dev1 = std::make_shared<FakeAudioDevice>();
+    auto dev2 = std::make_shared<FakeAudioDevice>();
+    mixer->attachDevice("dev-1", dev1);
+    mixer->attachDevice("dev-2", dev2);
+
+    auto obs = std::make_shared<NiceMock<MockMixerObserver>>();
+    {
+        InSequence seq;
+        EXPECT_CALL(*obs, onAudioDeviceAdded("dev-1", _)).WillOnce(Throw(std::runtime_error("boom")));
+        EXPECT_CALL(*obs, onAudioDeviceAdded("dev-2", _)).Times(1);
+    }
+
+    mixer->addObserver(obs, true);
     flushDispatcher();
 }

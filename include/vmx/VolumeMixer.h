@@ -79,7 +79,7 @@ public: /* Classes */
          *
          * @param audioDeviceId  The device.
          * @param audioSessionId The session, or empty for the device's own level.
-         * @param peak           The loudest sample of the period, in [0.0, 1.0].
+         * @param peak           The loudest sample of the period (non-negative; finite values above 1.0 are preserved).
          */
         virtual void onPeakSample(const std::string &audioDeviceId, const std::string &audioSessionId, float peak)
         {

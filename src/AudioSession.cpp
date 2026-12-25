@@ -60,12 +60,12 @@ AudioSession::addObserver
             {
                 if (auto obs = weakObs.lock())
                 {
-                    obs->onNameChange(name);
-                    obs->onIconPathChange(iconPath);
-                    obs->onStateChange(state);
-                    obs->onVolumeChange(volume);
-                    obs->onMuteChange(bMuted);
-                    obs->onControlCapabilityChange(capability);
+                    detail::invokeObserverSafely([&]() { obs->onNameChange(name); });
+                    detail::invokeObserverSafely([&]() { obs->onIconPathChange(iconPath); });
+                    detail::invokeObserverSafely([&]() { obs->onStateChange(state); });
+                    detail::invokeObserverSafely([&]() { obs->onVolumeChange(volume); });
+                    detail::invokeObserverSafely([&]() { obs->onMuteChange(bMuted); });
+                    detail::invokeObserverSafely([&]() { obs->onControlCapabilityChange(capability); });
                 }
             }
         );
@@ -172,10 +172,15 @@ AudioSession::updateState(AudioSession::State state)
 void
 AudioSession::updateVolume(float volume)
 {
+    const auto sanitized = detail::sanitizeVolume(volume);
+    if (!sanitized)
+    {
+        return;
+    }
     detail::updateFieldAndNotify(
         m_mutex,
         m_volume,
-        volume,
+        *sanitized,
         [](float a, float b) { return detail::floatNearlyEqual(a, b); },
         m_dispatcher,
         m_observers,
@@ -192,11 +197,16 @@ AudioSession::updateMute(bool bMuted)
 void
 AudioSession::updatePeakSample(float peak)
 {
+    const auto sanitized = detail::sanitizePeak(peak);
+    if (!sanitized)
+    {
+        return;
+    }
     {
         LOCK_GUARD(m_mutex);
-        m_peak = peak;
+        m_peak = *sanitized;
     }
-    m_pPeakSink->emit(std::string(), peak);
+    m_pPeakSink->emit(std::string(), *sanitized);
 }
 
 void

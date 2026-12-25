@@ -1,5 +1,6 @@
 #include "TestHelpers.h"
 
+#include <limits>
 #include <memory>
 #include <stdexcept>
 
@@ -137,4 +138,60 @@ TEST(AudioSessionTest, ControlCapabilityTransitions)
     flushDispatcher();
 
     EXPECT_TRUE(session->canControlVolume());
+}
+
+TEST(AudioSessionTest, IgnoresNonFiniteLevelsClampsVolumesAndKeepsPeaksAboveOne)
+{
+    auto mixer = std::make_shared<vmx::test::FakeVolumeMixer>();
+    auto device = std::make_shared<vmx::test::FakeAudioDevice>();
+    auto session = std::make_shared<FakeAudioSession>();
+    device->attachSession("sess", session);
+    mixer->attachDevice("dev", device);
+
+    auto sessObs = std::make_shared<NiceMock<MockSessionObserver>>();
+    auto mixObs = std::make_shared<NiceMock<vmx::test::MockMixerObserver>>();
+    session->changeVolume(0.5f);
+    session->setPeak(0.3f);
+    session->addObserver(sessObs, false);
+    mixer->addObserver(mixObs, false, vmx::PeakRate::Hz40);
+
+    {
+        InSequence seq;
+        EXPECT_CALL(*sessObs, onVolumeChange(FloatNear(1.0f, 1e-6f)));
+        EXPECT_CALL(*sessObs, onVolumeChange(FloatNear(0.0f, 1e-6f)));
+    }
+    {
+        InSequence seq;
+        EXPECT_CALL(*mixObs, onPeakSample("dev", "sess", FloatNear(1.75f, 1e-6f)));
+        EXPECT_CALL(*mixObs, onPeakSample("dev", "sess", FloatNear(0.0f, 1e-6f)));
+    }
+
+    const float qnan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+
+    session->changeVolume(qnan);
+    EXPECT_FLOAT_EQ(session->getVolume(), 0.5f);
+    session->changeVolume(inf);
+    EXPECT_FLOAT_EQ(session->getVolume(), 0.5f);
+    session->changeVolume(-inf);
+    EXPECT_FLOAT_EQ(session->getVolume(), 0.5f);
+
+    session->changeVolume(3.0f);
+    EXPECT_FLOAT_EQ(session->getVolume(), 1.0f);
+    session->changeVolume(-1.0f);
+    EXPECT_FLOAT_EQ(session->getVolume(), 0.0f);
+
+    session->setPeak(qnan);
+    EXPECT_FLOAT_EQ(session->getPeak(), 0.3f);
+    session->setPeak(inf);
+    EXPECT_FLOAT_EQ(session->getPeak(), 0.3f);
+    session->setPeak(-inf);
+    EXPECT_FLOAT_EQ(session->getPeak(), 0.3f);
+
+    session->setPeak(1.75f);
+    EXPECT_FLOAT_EQ(session->getPeak(), 1.75f);
+    session->setPeak(-0.2f);
+    EXPECT_FLOAT_EQ(session->getPeak(), 0.0f);
+
+    flushDispatcher();
 }

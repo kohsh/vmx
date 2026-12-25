@@ -68,16 +68,18 @@ AudioDevice::addObserver
             {
                 if (auto obs = weakObs.lock())
                 {
-                    obs->onNameChange(name);
-                    obs->onIconPathChange(iconPath);
-                    obs->onStateChange(state);
-                    obs->onDefaultChange(bIsDefaultDevice);
-                    obs->onVolumeChange(volume);
-                    obs->onMuteChange(bMuted);
+                    detail::invokeObserverSafely([&]() { obs->onNameChange(name); });
+                    detail::invokeObserverSafely([&]() { obs->onIconPathChange(iconPath); });
+                    detail::invokeObserverSafely([&]() { obs->onStateChange(state); });
+                    detail::invokeObserverSafely([&]() { obs->onDefaultChange(bIsDefaultDevice); });
+                    detail::invokeObserverSafely([&]() { obs->onVolumeChange(volume); });
+                    detail::invokeObserverSafely([&]() { obs->onMuteChange(bMuted); });
 
                     for (const auto &entry : sessions)
                     {
-                        obs->onAudioSessionAdded(entry.first, entry.second);
+                        detail::invokeObserverSafely([&]() {
+                            obs->onAudioSessionAdded(entry.first, entry.second);
+                        });
                     }
                 }
             }
@@ -183,10 +185,15 @@ AudioDevice::updateDefault(bool bIsDefaultDevice)
 void
 AudioDevice::updateVolume(float volume)
 {
+    const auto sanitized = detail::sanitizeVolume(volume);
+    if (!sanitized)
+    {
+        return;
+    }
     detail::updateFieldAndNotify(
         m_mutex,
         m_volume,
-        volume,
+        *sanitized,
         [](float a, float b) { return detail::floatNearlyEqual(a, b); },
         m_dispatcher,
         m_observers,
@@ -203,11 +210,16 @@ AudioDevice::updateMute(bool bMuted)
 void
 AudioDevice::updatePeakSample(float peak)
 {
+    const auto sanitized = detail::sanitizePeak(peak);
+    if (!sanitized)
+    {
+        return;
+    }
     {
         LOCK_GUARD(m_mutex);
-        m_peak = peak;
+        m_peak = *sanitized;
     }
-    m_pPeakSink->emit(std::string(), peak);
+    m_pPeakSink->emit(std::string(), *sanitized);
 }
 
 void

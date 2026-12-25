@@ -17,6 +17,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,6 +31,30 @@ namespace vmx
  */
 namespace detail
 {
+
+/** @brief Sanitizes a volume update: ignores non-finite values, clamps finite values to [0.0, 1.0]. */
+inline std::optional<float>
+sanitizeVolume(float volume) noexcept
+{
+    if (!std::isfinite(volume))
+    {
+        return std::nullopt;
+    }
+    volume = std::clamp(volume, 0.0f, 1.0f);
+    return (volume == 0.0f) ? 0.0f : volume;
+}
+
+/** @brief Sanitizes a peak sample: ignores non-finite values, clamps negative values to 0.0, keeps peaks > 1.0. */
+inline std::optional<float>
+sanitizePeak(float peak) noexcept
+{
+    if (!std::isfinite(peak))
+    {
+        return std::nullopt;
+    }
+    peak = std::max(0.0f, peak);
+    return (peak == 0.0f) ? 0.0f : peak;
+}
 
 /** @brief Default tolerance used to suppress insignificant floating-point jitter in volume/peak updates. */
 constexpr float kFloatComparisonEpsilon = 1e-4f;
@@ -82,6 +107,27 @@ snapshotAndPrune(std::vector<std::weak_ptr<ObserverT>> &observers)
 }
 
 /**
+ * @brief Invokes a single observer callback inside an exception firewall.
+ */
+template <typename CallbackT>
+void
+invokeObserverSafely(CallbackT &&callback)
+{
+    try
+    {
+        callback();
+    }
+    catch (const std::exception &e)
+    {
+        logMessage(LogLevel::Error, "Observer", std::string("Uncaught exception in observer callback: ") + e.what());
+    }
+    catch (...)
+    {
+        logMessage(LogLevel::Error, "Observer", "Unknown exception in observer callback");
+    }
+}
+
+/**
  * @brief Enqueues @p callback on @p dispatcher for every live observer in @p observers.
  *
  * Each observer invocation is individually wrapped in a `try/catch` block so an exception
@@ -107,18 +153,7 @@ dispatchToObservers(
             {
                 if (auto sptr = wptr.lock())
                 {
-                    try
-                    {
-                        fn(*sptr);
-                    }
-                    catch (const std::exception &e)
-                    {
-                        logMessage(LogLevel::Error, "Observer", std::string("Uncaught exception in observer callback: ") + e.what());
-                    }
-                    catch (...)
-                    {
-                        logMessage(LogLevel::Error, "Observer", "Unknown exception in observer callback");
-                    }
+                    invokeObserverSafely([&fn, &sptr]() { fn(*sptr); });
                 }
             }
         }
