@@ -180,6 +180,7 @@ class LinuxBackendTest : public ::testing::Test
 protected:
     void SetUp() override
     {
+        ASSERT_TRUE(eventually([] { return run("pactl list short sink-inputs").empty(); })) << "apps of the test before";
         m_first = run("pactl load-module module-null-sink sink_name=first sink_properties=device.description=First-Device");
         m_second = run("pactl load-module module-null-sink sink_name=second sink_properties=device.description=Second-Device");
         ASSERT_TRUE(eventually([] { return run("pactl list short sinks").find("second") != std::string::npos; }));
