@@ -1,0 +1,20 @@
+# Who holds the copyright in what, and under which licence: https://reuse.software
+version = 1
+
+[[annotations]]
+path = "**"
+SPDX-FileCopyrightText = "2023 Kyle O'Shaughnessy"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["docs/theme/doxygen-awesome.css", "docs/theme/doxygen-awesome-darkmode-toggle.js", "docs/theme/LICENSE"]
+precedence = "override"
+SPDX-FileCopyrightText = "2021 - 2025 jothepro"
+SPDX-License-Identifier = "MIT AND Apache-2.0"
+
+# This talks about licence tags, and would be read as having them.
+[[annotations]]
+path = "docs/future_work/licensing_compliance_plan.md"
+precedence = "override"
+SPDX-FileCopyrightText = "2023 Kyle O'Shaughnessy"
+SPDX-License-Identifier = "MIT"

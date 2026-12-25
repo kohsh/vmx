@@ -311,7 +311,8 @@ Triggered on pushes to `main`, pull requests targeting `main`, and manual `workf
     install/consume verification via `ctest`.
   - On `ubuntu-latest`, also builds `vmx_src_package` and runs `.github/scripts/check_licensing.py`
     to verify `LICENSE`, `THIRD_PARTY_NOTICES.md`, `docs/theme/LICENSE`, and the contents of
-    `vmx-src.zip`.
+    `vmx-src.zip`, and `.github/scripts/make_sbom.py` to write the software bill of materials that
+    each release publishes. It fails if a fetched project isn't pinned to a commit.
 - **`sanitizers` matrix (`asan`, `tsan` on `ubuntu-latest`)**:
   - Runs the full GoogleTest suite (including `ConcurrencyStressTest`) and all `fuzz-corpus`
     replays (including multi-threaded `vf06`, `vf07`, and `vf10` seeds) under ASan+UBSan and TSan

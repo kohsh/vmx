@@ -12,7 +12,7 @@ set(FTXUI_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
   ftxui
   GIT_REPOSITORY https://github.com/ArthurSonzogni/ftxui
-  GIT_TAG        v5.0.0
+  GIT_TAG        cdf28903a7781f97ba94d30b79c3a4b0c97ccce7 # v5.0.0
 )
 FetchContent_MakeAvailable(ftxui)
 # ------------------------------------------------------------------------------
@@ -25,7 +25,7 @@ set(CLI11_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
   cli11
   GIT_REPOSITORY https://github.com/CLIUtils/CLI11
-  GIT_TAG        v2.7.2
+  GIT_TAG        cbd58a3696887b34c70949aef21a71735a0c2ad5 # v2.7.2
 )
 FetchContent_MakeAvailable(cli11)
 # ------------------------------------------------------------------------------
@@ -37,7 +37,7 @@ set(FMT_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
   fmt
   GIT_REPOSITORY https://github.com/fmtlib/fmt
-  GIT_TAG        12.2.1
+  GIT_TAG        208219daff58f2a7438f6931cc2ddc358acf33ef # 12.2.1
 )
 FetchContent_MakeAvailable(fmt)
 # ------------------------------------------------------------------------------

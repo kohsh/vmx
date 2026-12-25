@@ -82,7 +82,7 @@ include(FetchContent)
 FetchContent_Declare(
   vmx
   GIT_REPOSITORY https://github.com/kohsh/vmx.git
-  GIT_TAG        v0.5.3
+  GIT_TAG        v0.5.4
 )
 FetchContent_MakeAvailable(vmx)
 
@@ -158,3 +158,11 @@ doxygen docs/Doxyfile.internal
 ```
 
 Or via CMake with `-DVMX_BUILD_DOCS=ON` and `cmake --build build --target vmx_docs`.
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Please report vulnerabilities in private, as [SECURITY.md](SECURITY.md) describes.
+
+## Licence
+
+MIT ([LICENSE](LICENSE)). Each release comes with a software bill of materials (`vmx-src.spdx.json`, SPDX 2.3), checksums and signed build provenance: `gh attestation verify vmx-src.zip -R kohsh/vmx`.

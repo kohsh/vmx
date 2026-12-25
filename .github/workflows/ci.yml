@@ -19,6 +19,9 @@ concurrency:
 env:
   CMAKE_BUILD_PARALLEL_LEVEL: 4
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     strategy:
@@ -29,7 +32,7 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Configure
         run: >
@@ -50,6 +53,7 @@ jobs:
         run: |
           cmake --build build --target vmx_src_package
           python3 .github/scripts/check_licensing.py --repo . --zip build/vmx-src.zip
+          python3 .github/scripts/make_sbom.py --archive build/vmx-src.zip --out build/vmx-src.spdx.json
 
   sanitizers:
     strategy:
@@ -60,7 +64,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Configure (${{ matrix.preset }})
         run: cmake --preset ${{ matrix.preset }}
@@ -76,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -115,7 +119,7 @@ jobs:
 
       - name: Upload failing fuzz input
         if: failure() && steps.changes.outputs.run == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pr-fuzz-failures
           path: fuzz-artifacts/
