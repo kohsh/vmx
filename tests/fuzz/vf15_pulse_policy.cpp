@@ -109,7 +109,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     {
         buffer.push(0.0f);
     }
-    for (int i = 0; i < 50; i++)
+    for (int i = 0; i < 120; i++)
     {
         loudestOut = std::max(loudestOut, buffer.take(std::chrono::milliseconds(25)));
     }

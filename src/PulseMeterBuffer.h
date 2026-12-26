@@ -26,7 +26,7 @@ inline constexpr std::chrono::milliseconds kMeterStep{25};
  *
  * Asking PipeWire 1.0 for just the 40 a second that are shown loses some of them, with pauses
  * of over a second in an app's meter. With 200 none is lost, and no pause exceeds 200 ms
- * (430 ms on PipeWire 0.3.48).
+ * (about a second on PipeWire 0.3.48, on a busy machine).
  */
 inline constexpr uint32_t kMeterRate = 200;
 
@@ -75,7 +75,8 @@ public: /* Methods */
     /**
      * @brief The loudest value of the next @p period.
      *
-     * Repeats the last one while a burst is late, then returns 0: a paused stream sends nothing.
+     * Repeats the last one while a burst is late. A playing stream always sends values, zeros
+     * included, and a paused one has no meter; so 0 for a lack of values is a last resort.
      */
     float take(std::chrono::milliseconds period)
     {
@@ -100,7 +101,7 @@ public: /* Methods */
 private: /* Members */
     static constexpr size_t kMaxQueued = 40;                   ///< One second
     static constexpr size_t kMaxLag = 10;                      ///< A quarter of a second
-    static constexpr std::chrono::milliseconds kPatience{500}; ///< Above the longest pause
+    static constexpr std::chrono::milliseconds kPatience{1500}; ///< Above the longest pause
 
     std::deque<float> m_steps;
     float m_step = 0.0f;
