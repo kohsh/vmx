@@ -120,7 +120,7 @@ jobs:
         run: |
           for server in pipewire pulseaudio; do
             command -v "$server"
-            ctest --preset ${{ matrix.preset }} -R "LinuxBackend.$server" --repeat until-fail:3 --output-on-failure
+            ctest --preset ${{ matrix.preset }} -R "LinuxBackend.$server" --repeat until-fail:8 --output-on-failure
           done
 
   fuzz:

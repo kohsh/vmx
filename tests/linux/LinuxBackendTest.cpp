@@ -396,12 +396,15 @@ TEST_F(LinuxBackendTest, MeasuresPeaks)
 
     std::this_thread::sleep_for(500ms); // The first burst fills the queue
     int steady = 0;
+    std::string seen;
     for (int i = 0; i < 100; i++)
     {
         std::this_thread::sleep_for(20ms);
-        steady += near(pMusic->getPeak(), 0.5f, 0.02f) ? 1 : 0;
+        const float peak = pMusic->getPeak();
+        steady += near(peak, 0.5f, 0.02f) ? 1 : 0;
+        seen += std::to_string(peak).substr(0, 5) + ' ';
     }
-    EXPECT_GE(steady, 95) << "the meter of a steady tone must not flicker";
+    EXPECT_GE(steady, 95) << "the meter of a steady tone must not flicker: " << seen;
 
     pMusic->changeMute(true);
     EXPECT_TRUE(eventually([&] { return pMusic->getPeak() == 0.0f; }));
