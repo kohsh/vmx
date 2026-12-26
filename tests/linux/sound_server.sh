@@ -8,8 +8,8 @@
 # CTest) if the server or its tools aren't installed.
 set -u
 
-pids="$XDG_RUNTIME_DIR/vmx-test-server.pids"
-log="$XDG_RUNTIME_DIR/vmx-test-server.log"
+pids="${XDG_RUNTIME_DIR:-}/vmx-test-server.pids"
+log="${XDG_RUNTIME_DIR:-}/vmx-test-server.log"
 
 launch() {
     "$@" >>"$log" 2>&1 &

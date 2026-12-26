@@ -179,7 +179,7 @@ TEST(PulseMeterBufferTest, PlaysOutBurstsOneStepAtATime)
     pushSteps(buffer, { 0.1f, -0.2f });
     EXPECT_FLOAT_EQ(buffer.take(25ms), 0.1f);
     EXPECT_FLOAT_EQ(buffer.take(25ms), 0.2f);
-    for (int i = 0; i < 10; i++)
+    for (int i = 0; i < 20; i++)
     {
         EXPECT_FLOAT_EQ(buffer.take(25ms), 0.2f) << "a late burst doesn't make the meter flicker";
     }

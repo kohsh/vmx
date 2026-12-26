@@ -25,7 +25,8 @@ inline constexpr std::chrono::milliseconds kMeterStep{25};
  * @ingroup internal_linux
  *
  * Asking PipeWire 1.0 for just the 40 a second that are shown loses some of them, with pauses
- * of over a second in an app's meter. With 200 none is lost and no pause exceeds 200 ms.
+ * of over a second in an app's meter. With 200 none is lost, and no pause exceeds 200 ms
+ * (430 ms on PipeWire 0.3.48).
  */
 inline constexpr uint32_t kMeterRate = 200;
 
@@ -99,7 +100,7 @@ public: /* Methods */
 private: /* Members */
     static constexpr size_t kMaxQueued = 40;                   ///< One second
     static constexpr size_t kMaxLag = 10;                      ///< A quarter of a second
-    static constexpr std::chrono::milliseconds kPatience{250}; ///< Above the longest pause
+    static constexpr std::chrono::milliseconds kPatience{500}; ///< Above the longest pause
 
     std::deque<float> m_steps;
     float m_step = 0.0f;
