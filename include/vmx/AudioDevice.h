@@ -75,7 +75,7 @@ public: /* Classes */
         /** @brief Invoked when the device becomes or ceases to be the OS default output device. */
         virtual void onDefaultChange(bool bIsDefaultDevice) = 0;
 
-        /** @brief Invoked when the device's normalized master volume in [0.0, 1.0] changes. */
+        /** @brief Invoked when the device's master volume (1.0 is 100 %; more only where VolumeMixer::maxVolume() is above 1.0) changes. */
         virtual void onVolumeChange(float volume) = 0;
 
         /** @brief Invoked when the device's master mute state changes. */
@@ -96,8 +96,12 @@ public: /* Classes */
     };
 
 public: /* Methods */
-    /** @brief Constructs an AudioDevice and acquires the shared NotificationDispatcher. */
-    AudioDevice();
+    /**
+     * @brief Constructs an AudioDevice and acquires the shared NotificationDispatcher.
+     * @param volumeLimit The highest volume updateVolume() keeps: 1.0, unless the
+     *                    platform can report more (see VolumeMixer::maxVolume()).
+     */
+    explicit AudioDevice(float volumeLimit = 1.0f);
 
     /**
      * @brief Registers an observer to receive device property and session updates.
@@ -128,7 +132,7 @@ public: /* Methods */
     /** @brief Returns true if this device is currently the OS default output device. */
     bool isDefault() const;
 
-    /** @brief Returns the current normalized master output volume in [0.0, 1.0]. */
+    /** @brief Returns the current master output volume (1.0 is 100 %; more only where VolumeMixer::maxVolume() is above 1.0). */
     float getVolume() const;
 
     /** @brief Returns true if the device is currently muted. */
@@ -151,10 +155,10 @@ public: /* Virtual Methods */
     /**
      * @brief Requests a change to the device's master output volume.
      *
-     * Non-finite values (NaN, infinity) are ignored; finite values outside [0.0, 1.0]
-     * are clamped.
+     * Non-finite values (NaN, infinity) are ignored; finite values are clamped to
+     * 0.0 and the mixer's VolumeMixer::maxVolume().
      *
-     * @param volume Desired normalized volume in [0.0, 1.0].
+     * @param volume Desired volume, where 1.0 is 100 %.
      * @return true if the backend applied the volume change, false otherwise.
      */
     virtual bool changeVolume(float volume) = 0;
@@ -185,8 +189,8 @@ protected: /* Methods */
      * @brief Updates the cached volume and notifies observers if changed.
      *
      * Non-finite values (NaN, infinity) are ignored, keeping the last valid value
-     * without notifying observers. Finite values are clamped to [0.0, 1.0] and
-     * subjected to epsilon suppression.
+     * without notifying observers. Finite values are clamped to 0.0 and the limit
+     * given to the constructor, and subjected to epsilon suppression.
      */
     void updateVolume(float volume);
     /** @brief Updates the cached mute state and notifies observers if changed. */
@@ -218,6 +222,7 @@ private: /* Members */
     std::string m_iconPath = "";
     State m_state = State::Unknown;
     bool m_bIsDefaultDevice = false;
+    const float m_volumeLimit;
     float m_volume = 0.0f;
     bool m_bMuted = false;
     float m_peak = 0.0f;

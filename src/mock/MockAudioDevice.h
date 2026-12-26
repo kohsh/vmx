@@ -24,7 +24,7 @@ class MockAudioSession;
 class MockAudioDevice final : public vmx::AudioDevice
 {
   public:
-    MockAudioDevice(std::string name, bool bIsDefault, float vol, bool bMuted);
+    MockAudioDevice(std::string name, bool bIsDefault, float vol, bool bMuted, float maxVolume);
 
     bool changeVolume(float volume) override;
     bool changeMute(bool bMuted) override;

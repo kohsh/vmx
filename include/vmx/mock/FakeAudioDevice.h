@@ -32,13 +32,15 @@ namespace vmx::mock
 class FakeAudioDevice final : public vmx::AudioDevice
 {
   public:
-    /** @brief Constructs an active fake device with initial name, default flag, volume, and mute. */
+    /** @brief Constructs an active fake device with initial name, default flag, volume, mute, and highest volume. */
     explicit FakeAudioDevice(
         std::string name,
         bool        bIsDefault = false,
         float       volume     = 0.8F,
-        bool        bMuted     = false
+        bool        bMuted     = false,
+        float       volumeLimit = 1.0F
     )
+        : vmx::AudioDevice(volumeLimit)
     {
         updateName(std::move(name));
         updateState(State::Active);

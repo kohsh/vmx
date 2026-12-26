@@ -13,13 +13,15 @@ endif()
 
 project(
     vmx
-    VERSION 0.5.4
+    VERSION 0.6.0
     DESCRIPTION "Volume Mixing Library"
     LANGUAGES CXX
 )
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
+
+option(VMX_LINUX_PULSE "build the Linux backend; needs libpulse's headers" ON)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     option(VMX_BUILD_EXAMPLES    "whether or not examples should be built" ON)

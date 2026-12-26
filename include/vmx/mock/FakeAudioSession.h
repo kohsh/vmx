@@ -31,14 +31,16 @@ namespace vmx::mock
 class FakeAudioSession final : public vmx::AudioSession
 {
   public:
-    /** @brief Constructs an active fake session with initial name, PID, volume, mute, and control capability. */
+    /** @brief Constructs an active fake session with initial name, PID, volume, mute, control capability, and highest volume. */
     FakeAudioSession(
         std::string       name,
         uint32_t          pid,
         float             volume     = 1.0F,
         bool              bMuted     = false,
-        ControlCapability capability = ControlCapability::Full
+        ControlCapability capability = ControlCapability::Full,
+        float             volumeLimit = 1.0F
     )
+        : vmx::AudioSession(volumeLimit)
     {
         updateName(std::move(name));
         updateProcessId(pid);

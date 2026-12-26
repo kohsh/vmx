@@ -3,7 +3,7 @@
 [![CI](https://github.com/kohsh/vmx/actions/workflows/ci.yml/badge.svg)](https://github.com/kohsh/vmx/actions/workflows/ci.yml)
 [![Docs](https://github.com/kohsh/vmx/actions/workflows/docs.yml/badge.svg)](https://kohsh.github.io/vmx/)
 
-`vmx` is a C++20 volume mixer library for Windows (WASAPI) and macOS (CoreAudio). It discovers audio output devices and per-application sessions, controls their volume and mute state, and streams live peak levels behind a single platform-agnostic API.
+`vmx` is a C++20 volume mixer library for Windows (WASAPI), macOS (CoreAudio) and Linux (PipeWire and PulseAudio). It discovers audio output devices and per-application sessions, controls their volume and mute state, and streams live peak levels behind a single platform-agnostic API.
 
 <p align="center">
   <img src="./examples/ftxui-observer/capture.gif" alt="vmx terminal mixer demo">
@@ -11,7 +11,7 @@
 
 ## Features
 
-- **Platform-agnostic C++20 API** behind `vmx::createVolumeMixer()` without leaking OS headers (`<windows.h>`, CoreAudio) to consumers
+- **Platform-agnostic C++20 API** behind `vmx::createVolumeMixer()` without leaking OS headers (`<windows.h>`, CoreAudio, libpulse) to consumers
 - **Audio device discovery & control**: enumerate output devices, detect default device changes, adjust master volume and mute, and monitor peak levels
 - **Per-application audio session control**: observe active audio sessions per device, read process metadata (name, icon path, PID), adjust per-session volume and mute, and sample peak levels
 - **Peak rates per observer**: each mixer observer requests its own peak rate (`vmx::PeakRate`, 2.5 to 40 Hz); the mixer samples at the fastest requested rate and stops when no observer wants peaks
@@ -25,6 +25,14 @@
 
 - **Windows** — WASAPI / Core Audio APIs
 - **macOS** — CoreAudio (per-application volume, mute, and peak metering require **macOS 14.2+** CoreAudio process taps)
+- **Linux** — PipeWire (through `pipewire-pulse`) and PulseAudio, with libpulse 14 or newer
+
+### Linux
+
+- Building needs libpulse's headers: `libpulse-dev` (Debian, Ubuntu), `pulseaudio-libs-devel` (Fedora) or `libpulse` (Arch). `-DVMX_LINUX_PULSE=OFF` builds without a Linux backend.
+- At run time, `vmx` opens the system's libpulse. It isn't linked or shipped. `vmx::createVolumeMixer()` throws if it is missing. If no sound server is running, the mixer starts empty and waits for one.
+- An app's streams on one device are one session.
+- Volumes can go up to 150 %: `VolumeMixer::maxVolume()` is 1.5, and 1.0 on the other platforms. A volume that another program set higher is reported as it is.
 
 ### macOS Permissions (TCC)
 
@@ -49,7 +57,7 @@ vmx::setLogHandler([](vmx::LogLevel level, const std::string &component, const s
     std::cerr << "[" << component << "] " << message << "\n";
 });
 
-// Optional: remember each app's volume across runs (acted on by macOS; Windows does this itself)
+// Optional: remember each app's volume across runs (acted on by macOS; Windows and Linux do this themselves)
 vmx::VolumeMixerOptions options;
 options.volumeMemoryFile = "app-volumes.txt";
 auto mixer = vmx::createVolumeMixer(options);

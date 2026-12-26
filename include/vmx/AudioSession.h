@@ -79,7 +79,7 @@ public: /* Classes */
         /** @brief Invoked when the session's playback activity state changes. */
         virtual void onStateChange(State state) = 0;
 
-        /** @brief Invoked when the session's normalized volume in [0.0, 1.0] changes. */
+        /** @brief Invoked when the session's volume (1.0 is 100 %; more only where VolumeMixer::maxVolume() is above 1.0) changes. */
         virtual void onVolumeChange(float volume) = 0;
 
         /** @brief Invoked when the session's mute state changes. */
@@ -94,8 +94,12 @@ public: /* Classes */
     };
 
 public: /* Methods */
-    /** @brief Constructs an AudioSession and acquires the shared NotificationDispatcher. */
-    AudioSession();
+    /**
+     * @brief Constructs an AudioSession and acquires the shared NotificationDispatcher.
+     * @param volumeLimit The highest volume updateVolume() keeps: 1.0, unless the
+     *                    platform can report more (see VolumeMixer::maxVolume()).
+     */
+    explicit AudioSession(float volumeLimit = 1.0f);
 
     /**
      * @brief Registers an observer to receive session updates.
@@ -123,7 +127,7 @@ public: /* Methods */
     /** @brief Returns the current playback activity state. */
     State getState() const;
 
-    /** @brief Returns the current normalized session volume in [0.0, 1.0]. */
+    /** @brief Returns the current session volume (1.0 is 100 %; more only where VolumeMixer::maxVolume() is above 1.0). */
     float getVolume() const;
 
     /** @brief Returns true if the session is currently muted. */
@@ -151,10 +155,10 @@ public: /* Virtual Methods */
     /**
      * @brief Requests a change to the session's volume level.
      *
-     * Non-finite values (NaN, infinity) are ignored; finite values outside [0.0, 1.0]
-     * are clamped.
+     * Non-finite values (NaN, infinity) are ignored; finite values are clamped to
+     * 0.0 and the mixer's VolumeMixer::maxVolume().
      *
-     * @param volume Desired normalized volume in [0.0, 1.0].
+     * @param volume Desired volume, where 1.0 is 100 %.
      * @return true if the backend accepted the change, false on failure or unsupported control.
      */
     virtual bool changeVolume(float volume) = 0;
@@ -190,8 +194,8 @@ protected: /* Methods */
      * @brief Updates the cached volume and notifies observers if changed.
      *
      * Non-finite values (NaN, infinity) are ignored, keeping the last valid value
-     * without notifying observers. Finite values are clamped to [0.0, 1.0] and
-     * subjected to epsilon suppression.
+     * without notifying observers. Finite values are clamped to 0.0 and the limit
+     * given to the constructor, and subjected to epsilon suppression.
      */
     void updateVolume(float volume);
     /** @brief Updates the cached mute state and notifies observers if changed. */
@@ -225,6 +229,7 @@ private: /* Members */
     std::string m_name = "";
     std::string m_iconPath = "";
     State m_state = State::Unknown;
+    const float m_volumeLimit;
     float m_volume = 0.0f;
     bool m_bMuted = false;
     float m_peak = 0.0f;

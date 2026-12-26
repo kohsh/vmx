@@ -22,7 +22,7 @@ namespace vmx::mock
 class MockAudioSession final : public vmx::AudioSession
 {
   public:
-    MockAudioSession(std::string name, uint32_t pid, float vol, bool bMuted);
+    MockAudioSession(std::string name, uint32_t pid, float vol, bool bMuted, float maxVolume);
 
     bool changeVolume(float volume) override;
     bool changeMute(bool bMuted) override;

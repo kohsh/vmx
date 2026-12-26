@@ -49,3 +49,14 @@
  *
  * @see @ref windows_architecture
  */
+
+/**
+ * @defgroup internal_linux Linux Backend (PulseAudio & PipeWire)
+ * @ingroup internal_impl
+ * @brief libpulse implementation, for PulseAudio and for PipeWire through `pipewire-pulse`.
+ *
+ * Opens the system's libpulse at run time, tracks sinks and sink inputs, groups an app's
+ * streams into one session, and measures peaks on monitor streams.
+ *
+ * @see @ref linux_architecture
+ */

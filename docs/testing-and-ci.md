@@ -40,11 +40,11 @@ digraph TestBoundaries {
 
         t_base   [label="AudioSessionTest / AudioDeviceTest /\nVolumeMixerTest / PeakRateTest /\nMockVolumeMixerTest / FakeVolumeMixerTest /\nConcurrencyStressTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
         t_infra  [label="NotificationDispatcherTest\nPeriodicWorkThreadTest\nLogTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
-        t_algos  [label="AudioDspTest / AudioBufferViewTest /\nCoreAudioBufferListTest / ProcessDeviceTrackerTest\nSessionStateCacheTest / VolumeMemoryTest\nSystemSoundsTest / MacOSProcessPolicyTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
+        t_algos  [label="AudioDspTest / AudioBufferViewTest /\nCoreAudioBufferListTest / ProcessDeviceTrackerTest\nPulseBackendLogicTest / SessionStateCacheTest / VolumeMemoryTest\nSystemSoundsTest / MacOSProcessPolicyTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
 
         p_base   [label="Production Base Classes, Peak Routing & vmx::mock\nVolumeMixer / AudioDevice / AudioSession / PeakRate\nPeakRouter / PeakSink / ObserverUtils / Mock* & Fake*", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
         p_infra  [label="Production Core Runtime\nNotificationDispatcher (FIFO singleton)\nPeriodicWorkThread (0ms / steady_clock)\nLog (lock-free fast path)", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
-        p_algos  [label="Extracted Backend Logic (Humble Objects)\nAudioDsp / AudioBufferView / CoreAudioBufferList\nProcessDeviceTracker / SessionStateCache\nAppVolumeStore & VolumeMemory\nSystemSounds / MacOSProcessPolicy", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+        p_algos  [label="Extracted Backend Logic (Humble Objects)\nAudioDsp / AudioBufferView / CoreAudioBufferList\nProcessDeviceTracker / SessionStateCache\nAppVolumeStore & VolumeMemory\nSystemSounds / MacOSProcessPolicy\nPulseObjectTracker / PulseStreamPolicy / PulseMeterBuffer", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
 
         t_base -> p_base [label="verifies"];
         t_infra -> p_infra [label="verifies"];
@@ -253,6 +253,7 @@ digraph CiCdPipelines {
 
         ci_mat [label="build-and-test Matrix\nubuntu-latest | macos-latest | windows-latest\nRelease build (-Werror / /WX)\nExamples + Unit Tests + Consumer Smoke", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
         ci_san [label="sanitizers Matrix (ubuntu-latest)\nPreset: asan (ASan + UBSan)\nPreset: tsan (ThreadSanitizer)\nRuns full unit + ConcurrencyStressTest", fillcolor="#fee2e2", color="#b91c1c", fontcolor="#7f1d1d"];
+        ci_lin [label="linux-backend Matrix\nubuntu-22.04 | ubuntu-24.04\ndev | asan | tsan\nReal PipeWire and PulseAudio servers", fillcolor="#f0f9ff", color="#0369a1", fontcolor="#0c4a6e"];
     }
 
     subgraph cluster_rerun {
@@ -293,6 +294,7 @@ digraph CiCdPipelines {
 
     trigger_pr -> ci_mat;
     trigger_pr -> ci_san;
+    trigger_pr -> ci_lin;
     trigger_pr -> docs_build;
     ci_mat -> ci_rerun [style=dashed, label="unacquired runner"];
     trigger_rel -> rel_pkg;
@@ -305,8 +307,7 @@ Triggered on pushes to `main`, pull requests targeting `main`, and manual `workf
 - **`build-and-test` matrix (`ubuntu-latest`, `macos-latest`, `windows-latest`)**:
   - Configures with `-DCMAKE_BUILD_TYPE=Release`, `VMX_BUILD_EXAMPLES=ON`, `VMX_BUILD_TESTS=ON`,
     and `VMX_INSTALL=ON`.
-  - Builds the libraries (`vmx::core` and `vmx::mock`), the FTXUI example application (on macOS
-    and Windows), and the GoogleTest + `fuzz-corpus` replay suites with strict warnings-as-errors enabled.
+  - Builds the libraries (`vmx::core` and `vmx::mock`), the FTXUI example application, and the GoogleTest + `fuzz-corpus` replay suites with strict warnings-as-errors enabled.
   - Runs all `unit` tests, `fuzz-corpus` seed replays, and the `Packaging.FindPackageConsumerSmoke`
     install/consume verification via `ctest`.
   - On `ubuntu-latest`, also builds `vmx_src_package` and runs `.github/scripts/check_licensing.py`
@@ -317,8 +318,16 @@ Triggered on pushes to `main`, pull requests targeting `main`, and manual `workf
   - Runs the full GoogleTest suite (including `ConcurrencyStressTest`) and all `fuzz-corpus`
     replays (including multi-threaded `vf06`, `vf07`, and `vf10` seeds) under ASan+UBSan and TSan
     using the repository's `CMakePresets.json` definitions.
+- **`linux-backend` matrix (`ubuntu-22.04` and `ubuntu-24.04`, with `dev`, `asan`, and on the latter `tsan`)**:
+  - Runs `tests/linux/LinuxBackendTest.cpp` against PipeWire and against PulseAudio, eight times each.
+    `tests/linux/sound_server.sh` starts a private server with virtual devices, `pactl` plays the part
+    of another mixer, and `pacat` that of the apps. Covers devices, the default, volume, mute, app
+    grouping, moves, peaks and a restart of the server. `linux-backend-debian` repeats it on Debian 12,
+    whose PipeWire ended when asked for peaks only.
+  - Locally on Linux, `ctest --preset dev -L integration` does the same, and skips a server that isn't
+    installed.
 - **`fuzz` job (`ubuntu-latest`, pull requests touching `src/` or `include/`)**:
-  - Builds all 13 libFuzzer targets via `cmake --preset fuzz` and runs each target for 30 seconds
+  - Builds all 15 libFuzzer targets via `cmake --preset fuzz` and runs each target for 30 seconds
     against its committed seed corpus, uploading any failing input as an artifact.
 - A new push to a pull request cancels that pull request's older run; every push to `main` runs
   in full.
@@ -326,7 +335,7 @@ Triggered on pushes to `main`, pull requests targeting `main`, and manual `workf
 ### Scheduled Continuous Fuzzing (`.github/workflows/fuzz.yml`)
 Triggered weekly (`cron: '0 3 * * 0'`) and manually (`workflow_dispatch`) on `ubuntu-latest`:
 
-- Shards all 13 targets (`vf01_audio_dsp` .. `vf13_buffer_list`) across a
+- Shards all 15 targets (`vf01_audio_dsp` .. `vf16_pulse_tracker`; VF-14 is a test) across a
   matrix (`fail-fast: false`).
 - Builds each target with `cmake --preset fuzz`, restores and persists its accumulated corpus in the
   GitHub Actions cache, runs libFuzzer for 1 hour, and uploads any crashing input as a workflow

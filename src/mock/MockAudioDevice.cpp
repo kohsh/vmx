@@ -23,8 +23,10 @@ MockAudioDevice::MockAudioDevice
     std::string name,
     bool        bIsDefault,
     float       vol,
-    bool        bMuted
+    bool        bMuted,
+    float       maxVolume
 )
+    : vmx::AudioDevice(maxVolume)
 {
     updateName(std::move(name));
     updateState(State::Active);
@@ -39,7 +41,7 @@ MockAudioDevice::changeVolume
     float volume
 )
 {
-    updateVolume(std::clamp(volume, 0.0F, 1.0F));
+    updateVolume(volume); // clamps to the limit
     return true;
 }
 

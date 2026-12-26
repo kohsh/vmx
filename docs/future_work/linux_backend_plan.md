@@ -1,6 +1,6 @@
 # Linux Backend Plan: vmx
 
-**Status:** agreed 2026-12-25; not started. VMX Deck's half is
+**Status:** phases 0 to 4 are done (2026-12-25), apart from the release. VMX Deck's half is
 [its own plan](https://github.com/kohsh/vmx-deck/blob/main/docs/future_work/linux_plan.md).
 Both are released together.
 
@@ -96,8 +96,8 @@ Without the library, `createVolumeMixer()` throws and names the package to
 install: waiting wouldn't help.
 
 **Peaks.** One recording stream for each sink input or sink monitor, with
-`PA_STREAM_PEAK_DETECT` at the sampling rate, only while an observer asks for
-peaks. These streams are marked so that mixers don't list them.
+plain audio, only while an observer asks for peaks (phase 0 ruled out
+`PA_STREAM_PEAK_DETECT`). These streams are marked so that mixers don't list them.
 
 **Devices.** Every sink is listed, virtual ones as well, as other mixers do:
 someone's default may well be a noise filter.
@@ -128,6 +128,18 @@ unsupported as today.
 | 3 | Peaks | A tone of known level reads right; no streams are left when nobody asks |
 | 4 | Fuzz targets VF-15 (`PulseStreamPolicy`) and VF-16 (`PulseObjectTracker`), a stress test under TSan, `docs/linux-architecture.md`, notices, SBOM, release | An hour each without a finding |
 | 5 | VMX Deck, in its own plan. Then both releases | A deck changes real volumes on Linux |
+
+### What phase 0 found
+
+| Assumption | Result |
+| :-- | :-- |
+| The peak of a single sink input can be read | Yes, exactly, on PipeWire and PulseAudio |
+| libpulse's peak detection makes good meters | **No.** On PipeWire 0.3.65 (Debian 12) it can end the whole sound server, and on 1.0 it loses values. The backend takes plain audio and finds the peaks itself |
+| Short chunks are harmless | **No.** On PipeWire 1.0, asking for 25 ms or less can silence native programs. The backend asks for 50 ms |
+| Apps say who they are | Native PipeWire programs have no `application.process.id`. `pipewire.sec.pid` fills in |
+| A meter can always be removed | **No.** On an idle device PipeWire never completes it, and libpulse can't remove it. Idle devices get none |
+
+Details are in [the Linux page](../linux-architecture.md).
 
 ## Testing
 

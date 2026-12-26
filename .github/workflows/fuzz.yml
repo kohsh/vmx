@@ -35,6 +35,8 @@ jobs:
           - vf11_buffer_view
           - vf12_version_resource
           - vf13_buffer_list
+          - vf15_pulse_policy
+          - vf16_pulse_tracker
 
     runs-on: ubuntu-latest
 
@@ -44,7 +46,7 @@ jobs:
       - name: Install Clang
         run: |
           sudo apt-get update || echo "::warning::apt-get update failed; installing from the cached package lists"
-          sudo apt-get install -y --no-install-recommends clang
+          sudo apt-get install -y --no-install-recommends clang libpulse-dev
 
       - name: Restore fuzz corpus cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

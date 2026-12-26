@@ -14,17 +14,21 @@ namespace vmx::mock
 
 /* ==== Public Function Implementations ===================================== */
 
-MockVolumeMixer::MockVolumeMixer()
+MockVolumeMixer::MockVolumeMixer
+(
+    float maxVolume
+)
+    : m_maxVolume(maxVolume)
 {
     m_pDev1 =
-        std::make_shared<MockAudioDevice>("Mock Speakers", true, 0.75F, false);
+        std::make_shared<MockAudioDevice>("Mock Speakers", true, 0.75F, false, maxVolume);
     m_pDev2 = std::make_shared<MockAudioDevice>(
-        "Mock Headphones", false, 0.50F, false
+        "Mock Headphones", false, 0.50F, false, maxVolume
     );
     m_pSess1 =
-        std::make_shared<MockAudioSession>("Mock Music", 1001U, 0.80F, false);
+        std::make_shared<MockAudioSession>("Mock Music", 1001U, 0.80F, false, maxVolume);
     m_pSess2 =
-        std::make_shared<MockAudioSession>("Mock Browser", 2002U, 0.60F, false);
+        std::make_shared<MockAudioSession>("Mock Browser", 2002U, 0.60F, false, maxVolume);
 
     m_pDev1->addMockSession("mock-music", m_pSess1);
     m_pDev1->addMockSession("mock-browser", m_pSess2);

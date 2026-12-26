@@ -15,9 +15,10 @@ namespace vmx
 {
 
 /* ==== AudioSession Methods =============================================== */
-AudioSession::AudioSession()
+AudioSession::AudioSession(float volumeLimit)
   : m_dispatcher(NotificationDispatcher::acquire()),
-    m_pPeakSink(std::make_shared<detail::PeakSink>())
+    m_pPeakSink(std::make_shared<detail::PeakSink>()),
+    m_volumeLimit(volumeLimit)
 {
 }
 
@@ -172,7 +173,7 @@ AudioSession::updateState(AudioSession::State state)
 void
 AudioSession::updateVolume(float volume)
 {
-    const auto sanitized = detail::sanitizeVolume(volume);
+    const auto sanitized = detail::sanitizeVolume(volume, m_volumeLimit);
     if (!sanitized)
     {
         return;

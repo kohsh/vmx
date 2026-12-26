@@ -11,8 +11,8 @@
 @endhtmlonly
 
 This documentation details the complete internal engineering of `vmx`: how the cross-platform core
-infrastructure guarantees deterministic FIFO notifications and lock-free audio DSP, how both the
-**macOS (CoreAudio / Process Taps)** and **Windows (WASAPI / COM)** backends mold divergent OS APIs
+infrastructure guarantees deterministic FIFO notifications and lock-free audio DSP, how the
+**macOS (CoreAudio / Process Taps)**, **Windows (WASAPI / COM)** and **Linux (libpulse)** backends mold divergent OS APIs
 onto the uniform `vmx` interface, and how the test suite delineates and verifies those components.
 
 @htmlonly
@@ -29,13 +29,17 @@ onto the uniform `vmx` interface, and how the test suite delineates and verifies
     <span class="vmx-nav-card-title">Windows Backend (WASAPI)</span>
     <span class="vmx-nav-card-desc">Active-render filtering, COM apartment/exception firewalls, and two-phase dormant session teardown.</span>
   </a>
+  <a class="vmx-nav-card" href="linux_architecture.html">
+    <span class="vmx-nav-card-title">Linux Backend (libpulse)</span>
+    <span class="vmx-nav-card-desc">PipeWire and PulseAudio through one library opened at run time, one session per app, and peak meters.</span>
+  </a>
   <a class="vmx-nav-card" href="testing_and_ci.html">
     <span class="vmx-nav-card-title">Testing Boundaries &amp; CI</span>
     <span class="vmx-nav-card-desc">Humble Object test boundary map, Fake/Mock harness seam, ASan/TSan suites, and GitHub Actions.</span>
   </a>
   <a class="vmx-nav-card" href="group__internal__impl.html">
     <span class="vmx-nav-card-title">Internal Modules</span>
-    <span class="vmx-nav-card-desc">Browse Core Infrastructure, macOS Backend, and Windows Backend classes and helpers.</span>
+    <span class="vmx-nav-card-desc">Browse Core Infrastructure, macOS Backend, Windows Backend, and Linux Backend classes and helpers.</span>
   </a>
   <a class="vmx-nav-card" href="../index.html">
     <span class="vmx-nav-card-title">&larr; Public API View</span>
@@ -69,12 +73,17 @@ digraph InternalOverview {
 
     win [label="Windows Backend\nsrc/Windows*\nWASAPI / MMDevice / COM\n5 COM Event Adapters\nQueuedWorkThread Teardown", fillcolor="#ecfdf5", color="#047857", fontcolor="#064e3b"];
 
+    lin [label="Linux Backend\nsrc/Linux* + src/Pulse*\nlibpulse via dlopen()\nPipeWire & PulseAudio", fillcolor="#f0f9ff", color="#0369a1", fontcolor="#0c4a6e"];
+
     tests [label="Automated Test Boundary\ntests/ (GoogleTest + GMock)\nASan/UBSan + TSan\nConsumer Smoke Package", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
 
     pub -> core [label="state, peaks &\nFIFO dispatch"];
     mock -> pub [style=dashed, arrowhead=onormal];
     mac -> pub [style=dashed, arrowhead=onormal];
     win -> pub [style=dashed, arrowhead=onormal];
+    lin -> pub [style=dashed, arrowhead=onormal];
+    lin -> core [style=dotted, label="uses poller,\nSystemSounds"];
+    tests -> lin [style=dotted, label="real servers,\nvirtual devices"];
     mac -> core [style=dotted, label="uses DSP, tracker, cache,\nmemory, policy, poller"];
     win -> core [style=dotted, label="uses poller,\nSystemSounds"];
     tests -> pub [label="Fake* / Mock*\n+ Smoke"];
@@ -95,6 +104,7 @@ digraph InternalOverview {
 | @ref internal_core | **Internal** | `src/` | `NotificationDispatcher`, `detail` (`ObserverUtils`, `PeakRouter`, `PeakSink`), `PeriodicWorkThread`, `dsp` (`AudioDsp`), `ProcessDeviceTracker`, `SessionStateCache`, `VolumeMemory` (`AppVolumeStore`, `AppVolumeKey`), `SystemSounds`, `MacOSProcessPolicy` | @ref internal_architecture |
 | @ref internal_macos | **Internal** | `src/MacOS*` | `MacOSVolumeMixer`, `MacOSAudioDevice`, `MacOSAudioSession`, `MacOSProcessTap`, `macos` (`MacOSCoreAudioUtils`) | @ref macos_architecture |
 | @ref internal_windows | **Internal** | `src/Windows*` | `WindowsVolumeMixer`, `WindowsAudioDevice`, `WindowsAudioSession`, COM callback adapters, `WindowsUtils` (`SmartComPtr`, `QueuedWorkThread`, `CoInitializer`) | @ref windows_architecture |
+| @ref internal_linux | **Internal** | `src/Linux*`, `src/Pulse*` | `LinuxVolumeMixer`, `LinuxAudioDevice`, `LinuxAudioSession`, `pulse` (`LinuxPulseApi`, `LinuxPulseClient`, `PulseObjectTracker`, `PulseStreamPolicy`, `PulseMeterBuffer`) | @ref linux_architecture |
 
 ---
 
@@ -103,5 +113,6 @@ digraph InternalOverview {
 - @ref internal_architecture — System composition, OS-abstraction gap matrix, shadow mirrors, lock discipline, peak routing, and FIFO observer dispatch
 - @ref macos_architecture — CoreAudio HAL adaptation, volume/mute fallbacks, `ProcessDeviceTracker` (pause retention & System Sounds pinning), transient peak-only taps, WebKit host attribution, `SessionStateCache`, `VolumeMemory`, TCC state machine, and real-time DSP
 - @ref windows_architecture — WASAPI endpoint filtering, COM apartment & exception firewalls, two-phase dormant session teardown, and PE display-name fallback
+- @ref linux_architecture — libpulse opened at run time, object tracking, one session per app, locks, and peak meters
 - @ref testing_and_ci — Humble Object test boundaries, test-double harness diagram, sanitizer verification, and CI/CD pipelines
 - [Public Library API Documentation](../index.html) — Consumer-facing API reference

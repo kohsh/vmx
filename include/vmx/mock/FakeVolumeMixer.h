@@ -34,6 +34,17 @@ namespace vmx::mock
 class FakeVolumeMixer final : public vmx::VolumeMixer
 {
   public:
+    /** @brief Constructs an empty mixer that reports @p maxVolume from maxVolume(). */
+    explicit FakeVolumeMixer(
+        float maxVolume = 1.0F
+    )
+        : m_maxVolume(maxVolume)
+    {
+    }
+
+    /** @brief The highest volume given to the constructor. */
+    [[nodiscard]] float maxVolume() const override { return m_maxVolume; }
+
     /** @brief Returns the most recent peak sampling period requested by the base mixer. */
     [[nodiscard]] std::chrono::milliseconds lastPeakSamplingPeriod() const
     {
@@ -97,6 +108,7 @@ class FakeVolumeMixer final : public vmx::VolumeMixer
     }
 
   private:
+    const float                     m_maxVolume;
     mutable std::mutex              m_mutex;
     mutable std::condition_variable m_cv;
     std::chrono::milliseconds       m_peakPeriod{0};

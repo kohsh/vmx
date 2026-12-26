@@ -145,6 +145,16 @@ public: /* Virtual Methods */
     virtual ~VolumeMixer();
 
     /**
+     * @brief The highest volume changeVolume() accepts on this platform, for devices and sessions.
+     *
+     * 1.0 (100 %) on Windows and macOS. Linux can amplify, and returns 1.5, the
+     * limit its desktops use. A volume may be reported above even that, if another
+     * program set it. The mixer never changes such a volume by itself, and whether
+     * users may go past 100 % is the caller's decision.
+     */
+    virtual float maxVolume() const { return 1.0f; }
+
+    /**
      * @brief The last problem reading or writing VolumeMixerOptions::volumeMemoryFile, or empty.
      *
      * Always empty where volume memory is off or the platform does not act on it.
@@ -189,7 +199,8 @@ private: /* Members */
  * @brief Creates a VolumeMixer implementation for the current operating system.
  * @ingroup public_api
  *
- * Supported platforms: Windows (WASAPI) and macOS (CoreAudio). A process
+ * Supported platforms: Windows (WASAPI), macOS (CoreAudio) and Linux (PipeWire
+ * and PulseAudio, through the system's libpulse). A process
  * should make one mixer and share it (a `std::shared_ptr` will do): each
  * mixer watches the whole system, and on macOS each taps every app's audio.
  *
