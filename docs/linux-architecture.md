@@ -32,6 +32,9 @@ removed objects, and builds a complete `pulse::MixerView`: every device with its
 `LinuxVolumeMixer` then makes its devices match that view. Comparing whole views is simple and cheap
 for a few dozen objects, and leaves no order of events that needs its own code.
 
+PipeWire (1.0.5) sends no event when an app moves to another device while a meter listens to it. So
+while something plays there, the client also asks for all streams once a second.
+
 The tracker and `pulse::identifyApp()` don't include libpulse. They are tested and fuzzed on every
 platform (VF-15 and VF-16).
 

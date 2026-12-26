@@ -6,6 +6,7 @@
  * part of another mixer, and `pacat` that of the apps.
  */
 
+#include "LinuxPulseApi.h"
 #include <vmx/VolumeMixer.h>
 
 #include <gtest/gtest.h>
@@ -23,7 +24,9 @@
 #include <cstdlib>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -284,6 +287,28 @@ protected:
 
 } // namespace
 
+/** What opening @p library complains about. */
+static std::string
+openError(const char *library)
+{
+    try
+    {
+        (void)vmx::pulse::LinuxPulseApi::open(library);
+    }
+    catch (const std::runtime_error &e)
+    {
+        return e.what();
+    }
+    return "";
+}
+
+TEST(LinuxPulseApiTest, SaysWhatToInstall)
+{
+    EXPECT_EQ(openError("libpulse.so.0"), "");
+    EXPECT_NE(openError("libvmx-missing.so.0").find("Install the package libpulse0"), std::string::npos);
+    EXPECT_NE(openError("libc.so.6").find("too old"), std::string::npos) << "a library without the functions";
+}
+
 TEST_F(LinuxBackendTest, ListsDevicesAndFollowsTheDefault)
 {
     EXPECT_EQ(device("first")->getName(), "First-Device");
@@ -405,6 +430,38 @@ TEST_F(LinuxBackendTest, FollowsAnAppToAnotherDevice)
     }
 }
 
+TEST_F(LinuxBackendTest, KeepsMeasuringAnAppThatMoves)
+{
+    const auto pPlayer = startPlayer("first", { "--client-name=Wanderer" }, 100);
+    ASSERT_NE(waitForSession("first", "Wanderer"), nullptr);
+    const auto pObserver = std::make_shared<PeakObserver>();
+    m_pMixer->addObserver(pObserver, false, vmx::PeakRate::Hz40);
+    const auto plays = [this](const std::string &where) {
+        const auto pSession = session(where, "Wanderer");
+        return pSession && near(pSession->getPeak(), 0.5f, 0.02f) && near(device(where)->getPeak(), 0.5f, 0.02f);
+    };
+    EXPECT_TRUE(eventually([&] { return plays("first"); }));
+    const std::string stream = run("pactl list short sink-inputs | cut -f1");
+    EXPECT_TRUE(eventually([&] {
+        run("pactl move-sink-input " + stream + " second");
+        return eventually([&] { return plays("second") && device("first")->getPeak() == 0.0f; }, 2s);
+    }));
+}
+
+TEST_F(LinuxBackendTest, IgnoresVolumesThatArentNumbers)
+{
+    const auto pPlayer = startPlayer("first", { "--client-name=Steady" }, 60);
+    const auto pSession = waitForSession("first", "Steady");
+    ASSERT_NE(pSession, nullptr);
+    for (const float bad : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() })
+    {
+        EXPECT_FALSE(pSession->changeVolume(bad));
+        EXPECT_FALSE(device("first")->changeVolume(bad));
+    }
+    EXPECT_EQ(sinkVolumes("first"), "100% 100%");
+    EXPECT_TRUE(eventually([&] { return near(pSession->getVolume(), 0.6f); }));
+}
+
 TEST_F(LinuxBackendTest, MeasuresPeaks)
 {
     const auto pMusicPlayer = startPlayer("first", { "--client-name=Peaky" }, 100);
@@ -478,12 +535,18 @@ TEST_F(LinuxBackendTest, SurvivesARestartOfTheServer)
     const std::string script = std::string(getenv("VMX_TEST_SERVER_SCRIPT"));
     const auto pObserver = std::make_shared<PeakObserver>();
     m_pMixer->addObserver(pObserver, false, vmx::PeakRate::Hz40);
+    const Player player("first", { "--client-name=Interrupted" });
+    const auto pSession = waitForSession("first", "Interrupted");
+    ASSERT_NE(pSession, nullptr);
     const auto pOld = device("first");
-    std::this_thread::sleep_for(200ms);
+    EXPECT_TRUE(eventually([&] { return pSession->getPeak() > 0.4f; }));
 
     run(script + " stop");
     EXPECT_TRUE(eventually([this] { return m_pMixer->getDevices().empty(); }));
     EXPECT_FALSE(pOld->changeVolume(0.5f));
+    EXPECT_FALSE(pOld->changeMute(true));
+    EXPECT_EQ(pSession->getState(), vmx::AudioSession::State::Expired);
+    EXPECT_FALSE(pSession->changeMute(true));
 
     // A mixer made while there is no server starts empty, soon, and fills up later
     const auto before = std::chrono::steady_clock::now();

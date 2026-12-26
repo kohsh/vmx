@@ -16,9 +16,18 @@ launch() {
     echo $! >>"$pids"
 }
 
+# PipeWire answers before WirePlumber is up, and refuses a default device until then. WirePlumber
+# makes a dummy device when there is no other, so any default device means that it is.
+ready() {
+    case "$VMX_TEST_SERVER" in
+        pipewire) LC_ALL=C pactl info 2>/dev/null | grep -q '^Default Sink: [^@]' ;;
+        *) pactl info >/dev/null 2>&1 ;;
+    esac
+}
+
 wait_ready() {
     tries=0
-    until pactl info >/dev/null 2>&1; do
+    until ready; do
         tries=$((tries + 1))
         if [ $tries -gt 100 ]; then
             echo "the test sound server didn't start:" >&2

@@ -84,6 +84,9 @@ struct LinuxPulseApi
      * @throws std::runtime_error if it is missing or too old, naming the package to install.
      */
     static const LinuxPulseApi &load();
+
+    /** @brief Opens @p pFileName, which load() does with `libpulse.so.0`. Throws as load() does. */
+    static LinuxPulseApi open(const char *pFileName);
 };
 
 } // namespace vmx::pulse

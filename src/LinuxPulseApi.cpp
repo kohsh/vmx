@@ -17,16 +17,11 @@
 namespace vmx::pulse
 {
 
-namespace
-{
-
-constexpr const char *kLibrary = "libpulse.so.0";
-
 LinuxPulseApi
-openLibrary()
+LinuxPulseApi::open(const char *pFileName)
 {
     // Never closed: libpulse may still have thread-local data and callbacks around.
-    void *pLibrary = dlopen(kLibrary, RTLD_NOW | RTLD_LOCAL);
+    void *pLibrary = dlopen(pFileName, RTLD_NOW | RTLD_LOCAL);
     if (pLibrary == nullptr)
     {
         const char *pReason = dlerror();
@@ -47,12 +42,10 @@ openLibrary()
     return api;
 }
 
-} // namespace
-
 const LinuxPulseApi &
 LinuxPulseApi::load()
 {
-    static const LinuxPulseApi api = openLibrary();
+    static const LinuxPulseApi api = open("libpulse.so.0");
     return api;
 }
 
