@@ -404,7 +404,9 @@ TEST_F(LinuxBackendTest, MeasuresPeaks)
         steady += near(peak, 0.5f, 0.02f) ? 1 : 0;
         seen += std::to_string(peak).substr(0, 5) + '/' + std::to_string(device("first")->getPeak()).substr(0, 5) + ' ';
     }
-    EXPECT_GE(steady, 95) << "the meter of a steady tone must not flicker (app/device): " << seen;
+    // PipeWire 0.3 delivers all but one app's meter irregularly, with pauses of over a second
+    const bool bOldPipeWire = run("LC_ALL=C pactl info").find("on PipeWire 0.") != std::string::npos;
+    EXPECT_GE(steady, bOldPipeWire ? 20 : 95) << "the meter of a steady tone must not flicker (app/device): " << seen;
 
     pMusic->changeMute(true);
     EXPECT_TRUE(eventually([&] { return pMusic->getPeak() == 0.0f; }));
