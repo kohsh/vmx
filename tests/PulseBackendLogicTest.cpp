@@ -144,6 +144,20 @@ TEST(PulseObjectTrackerTest, RemovalBeatsAnAnswerUnderWay)
     EXPECT_TRUE(tracker.view().empty());
 }
 
+TEST(PulseObjectTrackerTest, RemembersOnlyRecentRemovals)
+{
+    PulseObjectTracker tracker;
+    tracker.updateSink(sink(1U, "speakers"));
+    for (uint32_t index = 10U; index < 1010U; index++)
+    {
+        tracker.removeStream(index);
+    }
+    tracker.updateStream(stream(1009U, 1U, "42")); // Just removed: a late answer
+    EXPECT_TRUE(tracker.view().at("speakers").sessions.empty());
+    tracker.updateStream(stream(10U, 1U, "42")); // Long forgotten
+    EXPECT_EQ(tracker.view().at("speakers").sessions.size(), 1U);
+}
+
 TEST(PulseObjectTrackerTest, KeepsDevicesWithTheSameNameApart)
 {
     PulseObjectTracker tracker;

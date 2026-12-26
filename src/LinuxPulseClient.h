@@ -111,6 +111,8 @@ private: /* Methods */
     void onContextState();
     void onSubscribed(pa_subscription_event_type_t event, uint32_t index);
     void requestServerInfo();
+    void requestStreams();
+    void scheduleStreamCheck();
     void finishAttempt();
     void publish();
     bool accepted(pa_operation *pOperation, const char *what);
@@ -126,6 +128,11 @@ private: /* Members */
     static constexpr std::chrono::milliseconds kFirstRetryDelay{250};
     static constexpr std::chrono::milliseconds kMaxRetryDelay{5000};
     static constexpr std::chrono::milliseconds kMeterGrace{1000};
+    /**
+     * PipeWire doesn't announce that an app moved to another device while a meter listens to it,
+     * ours or another program's. So the streams are also asked for this often while one plays.
+     */
+    static constexpr std::chrono::milliseconds kStreamCheckPeriod{1000};
 
     const LinuxPulseApi &m_api;
     ViewFn m_onView;
@@ -133,6 +140,8 @@ private: /* Members */
     pa_context *m_pContext = nullptr;
     pa_time_event *m_pRetryTimer = nullptr;
     pa_time_event *m_pMeterTimer = nullptr;
+    pa_time_event *m_pStreamCheckTimer = nullptr;
+    bool m_bPipeWire = false; ///< The server is PipeWire, by its own account
     std::chrono::milliseconds m_retryDelay = kFirstRetryDelay;
     int m_pendingLists = 0; ///< Answers still missing from the first round after connecting
     bool m_bClosed = false;

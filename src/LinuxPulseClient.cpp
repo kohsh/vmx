@@ -230,6 +230,7 @@ void
 LinuxPulseClient::dropConnection()
 {
     disarmTimer(m_pMeterTimer);
+    disarmTimer(m_pStreamCheckTimer);
     detachAllMeters();
     if (m_pContext != nullptr)
     {
@@ -297,25 +298,14 @@ LinuxPulseClient::onContextState()
                         self.publish();
                     });
                 }, this), "list the devices");
-            accepted(m_api.pa_context_get_sink_input_info_list(m_pContext,
-                [](pa_context *, const pa_sink_input_info *pInfo, int endOfList, void *pSelf) {
-                    guarded("the stream list", [&] {
-                        auto &self = *static_cast<LinuxPulseClient *>(pSelf);
-                        if (endOfList == 0 && pInfo != nullptr)
-                        {
-                            self.m_tracker.updateStream(toStreamInfo(self.m_api, *pInfo));
-                            return;
-                        }
-                        self.m_pendingLists--;
-                        self.publish();
-                    });
-                }, this), "list the streams");
+            requestStreams();
             break;
         }
         case PA_CONTEXT_FAILED:
         case PA_CONTEXT_TERMINATED:
         {
             disarmTimer(m_pMeterTimer);
+            disarmTimer(m_pStreamCheckTimer);
             detachAllMeters();
             m_tracker.clear();
             m_pendingLists = 0;
@@ -342,6 +332,7 @@ LinuxPulseClient::requestServerInfo()
                 if (pInfo != nullptr)
                 {
                     self.m_tracker.setDefaultSink(text(pInfo->default_sink_name));
+                    self.m_bPipeWire = text(pInfo->server_name).find("PipeWire") != std::string::npos;
                 }
                 if (self.m_pendingLists > 0)
                 {
@@ -350,6 +341,46 @@ LinuxPulseClient::requestServerInfo()
                 self.publish();
             });
         }, this), "ask for the default device");
+}
+
+void
+LinuxPulseClient::requestStreams()
+{
+    accepted(m_api.pa_context_get_sink_input_info_list(m_pContext,
+        [](pa_context *, const pa_sink_input_info *pInfo, int endOfList, void *pSelf) {
+            guarded("the stream list", [&] {
+                auto &self = *static_cast<LinuxPulseClient *>(pSelf);
+                if (endOfList == 0 && pInfo != nullptr)
+                {
+                    self.m_tracker.updateStream(toStreamInfo(self.m_api, *pInfo));
+                    return;
+                }
+                if (self.m_pendingLists > 0)
+                {
+                    self.m_pendingLists--;
+                }
+                self.publish();
+            });
+        }, this), "list the streams");
+}
+
+void
+LinuxPulseClient::scheduleStreamCheck()
+{
+    const auto &streams = m_tracker.streams();
+    const bool bPlaying = std::any_of(streams.begin(), streams.end(), [](const auto &entry) { return !entry.second.bCorked; });
+    if (!m_bPipeWire || !bPlaying || m_pStreamCheckTimer != nullptr)
+    {
+        return;
+    }
+    armTimer(m_pStreamCheckTimer, kStreamCheckPeriod,
+        [](pa_mainloop_api *, pa_time_event *, const timeval *, void *pSelf) {
+            guarded("the stream check timer", [&] {
+                auto &self = *static_cast<LinuxPulseClient *>(pSelf);
+                self.disarmTimer(self.m_pStreamCheckTimer);
+                self.requestStreams(); // Its answer schedules the next check
+            });
+        });
 }
 
 void
@@ -426,6 +457,7 @@ LinuxPulseClient::publish()
     if (m_pContext != nullptr && m_api.pa_context_get_state(m_pContext) == PA_CONTEXT_READY)
     {
         finishAttempt();
+        scheduleStreamCheck();
     }
 }
 
