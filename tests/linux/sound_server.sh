@@ -77,6 +77,8 @@ case "${1:-}" in
         XDG_CONFIG_HOME="$XDG_RUNTIME_DIR/config"
         export XDG_RUNTIME_DIR XDG_STATE_HOME XDG_CONFIG_HOME
         mkdir -p "$XDG_STATE_HOME" "$XDG_CONFIG_HOME"
+        # Every client makes this folder. PipeWire 0.3 fails to start if one does so just before it.
+        mkdir -m 700 "$XDG_RUNTIME_DIR/pulse"
         unset PULSE_SERVER PULSE_RUNTIME_PATH PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR
         "$0" start || exit 1
         "$@"
