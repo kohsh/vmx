@@ -391,7 +391,8 @@ TEST_F(LinuxBackendTest, MeasuresPeaks)
     // The tone peaks at 0.5; 50 % is an eighth of the amplitude on libpulse's cubic scale
     EXPECT_TRUE(eventually([&] { return near(pMusic->getPeak(), 0.5f, 0.01f) && near(pQuiet->getPeak(), 0.0625f, 0.005f); }))
         << pMusic->getPeak() << ' ' << pQuiet->getPeak();
-    EXPECT_TRUE(eventually([this] { return device("first")->getPeak() > 0.5f && device("second")->getPeak() == 0.0f; }));
+    // Equal tones add up or cancel, depending on when each app started: 0.5 give or take 0.0625
+    EXPECT_TRUE(eventually([this] { return near(device("first")->getPeak(), 0.5f, 0.07f) && device("second")->getPeak() == 0.0f; }));
 
     std::this_thread::sleep_for(500ms); // The first burst fills the queue
     int steady = 0;
