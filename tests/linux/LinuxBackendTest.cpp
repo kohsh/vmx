@@ -402,9 +402,9 @@ TEST_F(LinuxBackendTest, MeasuresPeaks)
         std::this_thread::sleep_for(20ms);
         const float peak = pMusic->getPeak();
         steady += near(peak, 0.5f, 0.02f) ? 1 : 0;
-        seen += std::to_string(peak).substr(0, 5) + ' ';
+        seen += std::to_string(peak).substr(0, 5) + '/' + std::to_string(device("first")->getPeak()).substr(0, 5) + ' ';
     }
-    EXPECT_GE(steady, 95) << "the meter of a steady tone must not flicker: " << seen;
+    EXPECT_GE(steady, 95) << "the meter of a steady tone must not flicker (app/device): " << seen;
 
     pMusic->changeMute(true);
     EXPECT_TRUE(eventually([&] { return pMusic->getPeak() == 0.0f; }));
