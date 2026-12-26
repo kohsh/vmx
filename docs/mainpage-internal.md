@@ -1,19 +1,19 @@
-# vmx — Internal Implementation Documentation
+# VMX — Internal Implementation Documentation
 
 @htmlonly
 <div class="vmx-scope-banner vmx-scope-banner-internal">
   <strong>Scope: Internal Implementation (<code>src/</code> + <code>include/vmx/</code>)</strong><br/>
-  You are viewing contributor-facing internal implementation documentation for <code>vmx</code>.
+  You are viewing contributor-facing internal implementation documentation for VMX.
   Headers under <code>src/</code> are private, are not installed, and may change without notice.<br/>
   Looking for the consumer library API? Return to
   <a href="../index.html">&larr; Public Library API Documentation</a>
 </div>
 @endhtmlonly
 
-This documentation details the complete internal engineering of `vmx`: how the cross-platform core
+This documentation details the complete internal engineering of VMX: how the cross-platform core
 infrastructure guarantees deterministic FIFO notifications and lock-free audio DSP, how the
 **macOS (CoreAudio / Process Taps)**, **Windows (WASAPI / COM)** and **Linux (libpulse)** backends mold divergent OS APIs
-onto the uniform `vmx` interface, and how the test suite delineates and verifies those components.
+onto the uniform VMX interface, and how the test suite delineates and verifies those components.
 
 @htmlonly
 <div class="vmx-nav-cards">

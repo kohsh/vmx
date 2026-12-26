@@ -54,6 +54,6 @@ int main()
         return 1;
     }
 
-    std::cout << "vmx downstream find_package smoke test passed.\n";
+    std::cout << "VMX downstream find_package smoke test passed.\n";
     return 0;
 }

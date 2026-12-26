@@ -18,7 +18,7 @@ Fixes go into the latest release. Older ones aren't patched.
 
 ## What matters most here
 
-vmx opens no network connections. What it can't control is data from other
+VMX opens no network connections. What it can't control is data from other
 programs and the system: process paths, bundle IDs, device and session names,
 and the version resources inside other people's executables. It also reads one
 file of its own, the remembered app volumes. A way to misuse any of these is

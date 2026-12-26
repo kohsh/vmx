@@ -11,7 +11,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND VMX_LINUX_PULSE)
     find_path(VMX_PULSE_INCLUDE_DIR pulse/pulseaudio.h)
     if (NOT VMX_PULSE_INCLUDE_DIR)
         message(FATAL_ERROR
-            "vmx needs libpulse's headers on Linux. Install libpulse-dev (Debian, Ubuntu), "
+            "VMX needs libpulse's headers on Linux. Install libpulse-dev (Debian, Ubuntu), "
             "pulseaudio-libs-devel (Fedora) or libpulse (Arch), or configure with "
             "-DVMX_LINUX_PULSE=OFF to build without a Linux backend.")
     endif()

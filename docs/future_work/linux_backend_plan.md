@@ -1,4 +1,4 @@
-# Linux Backend Plan: vmx
+# Linux Backend Plan: VMX
 
 **Status:** done, released as v0.6.0 (2026-12-26). [Linux Backend Architecture](../linux-architecture.md)
 describes the result. VMX Deck's half was
@@ -16,7 +16,7 @@ PipeWire, the default on current distributions, serves the same protocol
 (`pipewire-pulse`), so one backend covers both.
 
 - **Not linked and not shipped.** libpulse is LGPL-2.1-or-later. The backend
-  opens the system's `libpulse.so.0` with `dlopen()`. A program built with vmx
+  opens the system's `libpulse.so.0` with `dlopen()`. A program built with VMX
   starts without it, and `createVolumeMixer()` then says what is missing.
 - **Needed to build:** libpulse's headers (`libpulse-dev`). They aren't copied
   into this repository.
@@ -32,7 +32,7 @@ needs more code: the graph, routes, metadata and peaks are left to the client.
 
 ## How the models meet
 
-| vmx | libpulse | Notes |
+| VMX | libpulse | Notes |
 | :-- | :-- | :-- |
 | `AudioDevice` | Sink | The ID is the sink's name, which survives a restart; its index doesn't |
 | Device name, default | `description`, `default_sink_name` | |
@@ -72,16 +72,16 @@ something a platform reports:
 - **`getVolume()` and the observers** report the real value on Linux, which
   another program may have set above even 1.5. This is the one change existing
   callers can notice, and only on Linux.
-- **vmx never lowers a volume by itself.** Whether going past 100 % is allowed
+- **VMX never lowers a volume by itself.** Whether going past 100 % is allowed
   is for the product to decide.
 
-The interface grows, so this is vmx 0.6.0.
+The interface grows, so this is VMX 0.6.0.
 
 ## Design
 
 **Threads.** One `pa_threaded_mainloop` for each mixer. Its callbacks update
-the vmx objects, whose observers are called on the `NotificationDispatcher` as
-always. Rule: never wait for the main loop's lock while holding a vmx lock.
+the VMX objects, whose observers are called on the `NotificationDispatcher` as
+always. Rule: never wait for the main loop's lock while holding a VMX lock.
 `changeVolume()` and `changeMute()` queue an operation and return; the change
 comes back as a notification, as on the other platforms.
 
@@ -146,7 +146,7 @@ Details are in [the Linux page](../linux-architecture.md).
 Linux is the one platform where CI can test real audio: a sound server runs
 without a sound card, on virtual devices. A job for each server
 (PipeWire with WirePlumber, and PulseAudio) creates null sinks, plays tones
-with known levels, and checks that vmx sees and changes what `pactl` reports.
+with known levels, and checks that VMX sees and changes what `pactl` reports.
 It also kills the server and expects a recovery.
 
 **A virtual machine** on the maintainer's Mac covers a real desktop: Ubuntu
@@ -170,7 +170,7 @@ release says so and asks for reports.
 
 ## Not covered
 
-- **Microphones and other inputs.** vmx handles outputs only.
-- **Moving apps between devices.** No platform of vmx offers it.
+- **Microphones and other inputs.** VMX handles outputs only.
+- **Moving apps between devices.** No platform of VMX offers it.
 - **ALSA or JACK without a sound server.** Neither knows about apps' volumes.
 - **A desktop app for Linux.** VMX Deck has a server there.

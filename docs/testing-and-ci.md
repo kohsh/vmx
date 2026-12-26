@@ -1,6 +1,6 @@
 # Testing Boundaries & CI Strategy {#testing_and_ci}
 
-`vmx` uses a layered verification strategy designed to validate behavioral contracts, real-time DSP
+VMX uses a layered verification strategy designed to validate behavioral contracts, real-time DSP
 correctness, stateful OS-adaptation logic, concurrency safety, downstream CMake packaging, and
 documentation hygiene across all supported platforms—without requiring physical audio hardware or
 interactive OS permissions in CI.
@@ -13,7 +13,7 @@ Audio backends interact directly with OS services (CoreAudio HAL, macOS TCC Syst
 permissions, real-time `AudioDeviceIOProc` callbacks, and Windows WASAPI/COM endpoints) that are
 unavailable, non-deterministic, or interactively gated on headless CI runners.
 
-Rather than relying on brittle OS mocks or leaving complex backend behavior untested, `vmx` applies
+Rather than relying on brittle OS mocks or leaving complex backend behavior untested, VMX applies
 the **Humble Object** pattern: every non-trivial algorithm, state machine, DSP routine, cache,
 observer engine, and worker primitive is factored out of the OS adapter layer into pure,
 platform-independent C++20 units that compile and execute deterministically on **Linux, macOS, and

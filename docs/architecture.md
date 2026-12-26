@@ -1,6 +1,6 @@
 # Internal Architecture & Core Infrastructure {#internal_architecture}
 
-`vmx` presents a uniform, thread-safe, C++20 object model (`VolumeMixer` &rarr; `AudioDevice`
+VMX presents a uniform, thread-safe, C++20 object model (`VolumeMixer` &rarr; `AudioDevice`
 &rarr; `AudioSession`) on top of three different operating-system audio stacks:
 **macOS CoreAudio** (a low-level HAL with no native per-app volume mixer), **Windows WASAPI**
 (a COM-based audio policy engine with strict apartment and re-entrancy rules), and **PulseAudio and
@@ -23,7 +23,7 @@ decisions, see:
 
 ## 1. System Composition & Public/Internal Boundary
 
-`vmx` enforces a hard compile-time and ABI boundary between its installed consumer headers
+VMX enforces a hard compile-time and ABI boundary between its installed consumer headers
 (`include/vmx/`) and its private platform implementations (`src/`):
 
 - **Zero OS header leakage**: Public headers under `include/vmx/` depend **only** on the C++20
@@ -39,7 +39,7 @@ decisions, see:
   doubles—push every state transition exclusively through protected `update*()`, `add*()`, and
   `remove*()` hooks.
 
-@dot "Overall vmx layered composition across public API, shared core infrastructure, and OS backends"
+@dot "Overall VMX layered composition across public API, shared core infrastructure, and OS backends"
 digraph VmxComposition {
     rankdir=TB;
     bgcolor="white";
@@ -155,9 +155,9 @@ digraph VmxComposition {
 
 ## 2. Molding Divergent OS APIs to the VMX Model
 
-The central architectural challenge of `vmx` is that **Windows WASAPI** and **macOS CoreAudio**
+The central architectural challenge of VMX is that **Windows WASAPI** and **macOS CoreAudio**
 expose opposite abstractions for nearly every concept in a volume mixer. The table below summarizes
-how each platform deviates from the unified `vmx` contract and which internal mechanism bridges the
+how each platform deviates from the unified VMX contract and which internal mechanism bridges the
 gap. Linux deviates least, and has its own table in @ref linux_architecture.
 
 | VMX Abstraction | macOS CoreAudio Reality | macOS Molding Strategy | Windows WASAPI Reality | Windows Molding Strategy |
@@ -299,7 +299,7 @@ All `VolumeMixer`, `AudioDevice`, and `AudioSession` instances acquire a shared
 
 - **On-demand lifecycle (`std::weak_ptr` singleton)**: `acquire()` stores a function-local
   `static std::weak_ptr<NotificationDispatcher>` guarded by a `static std::mutex`. The single
-  background worker thread spawns lazily when the first `vmx` object is constructed and stops
+  background worker thread spawns lazily when the first VMX object is constructed and stops
   automatically when the last owning `VolumeMixer`, `AudioDevice`, or `AudioSession` is destroyed—no
   global static destruction order hazards.
 - **Cross-object strict FIFO ordering**: Because devices, sessions, and the mixer all share one

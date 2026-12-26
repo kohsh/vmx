@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Write the release's software bill of materials (SPDX 2.3 JSON).
 
-vmx-src.zip holds vmx's own code only, and vmx links nothing but the operating
+vmx-src.zip holds VMX's own code only, and VMX links nothing but the operating
 system's libraries. So the document names one package that is shipped, libpulse,
-which vmx opens on Linux if the system has it, and the projects that the tests
+which VMX opens on Linux if the system has it, and the projects that the tests
 and the example fetch when they are built.
 """
 
@@ -66,12 +66,12 @@ def make(repo: Path, version: str, archive: Path) -> dict[str, Any]:
         commit, release = pin(repo, file, project)
         part = package(project.split("/")[1], release, licence, supplier,
                        f"git+https://github.com/{project}.git@{commit}", f"pkg:github/{project.lower()}@{release}")
-        part["comment"] = "Not shipped: only fetched to build vmx's tests or example."
+        part["comment"] = "Not shipped: only fetched to build VMX's tests or example."
         packages.append(part)
         relations.append((part["SPDXID"], use, root["SPDXID"]))
     pulse = package("libpulse", "14 or newer", "LGPL-2.1-or-later", "PulseAudio", "https://www.freedesktop.org/wiki/Software/PulseAudio/",
                     "pkg:generic/libpulse")
-    pulse["comment"] = "Not shipped: on Linux, vmx opens the system's copy at run time."
+    pulse["comment"] = "Not shipped: on Linux, VMX opens the system's copy at run time."
     packages.append(pulse)
     relations.append((pulse["SPDXID"], "RUNTIME_DEPENDENCY_OF", root["SPDXID"]))
     return {

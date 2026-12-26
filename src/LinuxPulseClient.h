@@ -39,7 +39,7 @@ struct PeakReading
  * @ingroup internal_linux
  *
  * libpulse runs its callbacks on a thread of its own, holding the main loop's lock. That
- * lock guards every member here. Lock order: the main loop's lock comes before any vmx
+ * lock guards every member here. Lock order: the main loop's lock comes before any VMX
  * lock, so the public methods must be called without one.
  *
  * Reconnects by itself, forever, with a delay that grows to `kMaxRetryDelay`. Devices and
