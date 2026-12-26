@@ -80,6 +80,7 @@ choices below come from measurements on PipeWire 0.3.48, 0.3.65 and 1.0.5:
 | 50 ms in each delivery (`kMeterValuesPerChunk`) | With 25 ms or less, a program that uses PipeWire natively fell silent about every second time the meters were detached and attached again at once. With 50 ms it never did |
 | Plain audio, and peaks found here | libpulse's own peak detection (`PA_STREAM_PEAK_DETECT`) ended the whole sound server on 0.3.65 at 200 values a second, and lost values on 1.0.5 at 40 |
 | A quarter of a second of buffer (`pulse::PulseMeterBuffer`) | Values arrive in bursts, up to 0.2 seconds apart, and would make the meter flicker. The last value is held for up to 1.5 seconds. That hides nothing: a playing app sends values even when silent, and a paused one has no meter |
+| The application ID `org.PulseAudio.pavucontrol`, on meters only | GNOME shows its microphone icon while anything records, meters of outputs included. It makes an exception for volume controls, which it knows by two fixed IDs. `vmx` never records an input, and its connection is named `vmx` |
 | Meters stay for a second after the last use | An observer that comes right back finds them |
 | No meters where nothing plays | PipeWire completes a meter only once its device runs, and libpulse can't remove an incomplete one |
 

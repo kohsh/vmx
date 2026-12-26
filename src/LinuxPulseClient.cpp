@@ -640,6 +640,9 @@ LinuxPulseClient::attachMeter(uint32_t monitorSource, uint32_t streamIndex)
     pMeter->monitorSource = monitorSource;
     pa_proplist *pProperties = m_api.pa_proplist_new();
     m_api.pa_proplist_sets(pProperties, "node.passive", "true");
+    // GNOME shows its microphone icon while any stream records, meters of outputs included. It
+    // makes an exception for volume controls, but knows them only by two IDs, of which this is one.
+    m_api.pa_proplist_sets(pProperties, PA_PROP_APPLICATION_ID, "org.PulseAudio.pavucontrol");
     pMeter->pStream = m_api.pa_stream_new_with_proplist(m_pContext, "Peak meter", &format, nullptr, pProperties);
     m_api.pa_proplist_free(pProperties);
     if (pMeter->pStream == nullptr)

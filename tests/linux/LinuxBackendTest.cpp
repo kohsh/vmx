@@ -394,7 +394,12 @@ TEST_F(LinuxBackendTest, FollowsAnAppToAnotherDevice)
     const std::string stream = run("pactl list short sink-inputs | cut -f1");
     for (const char *target : { "second", "first", "second" })
     {
-        run("pactl move-sink-input " + stream + " " + target);
+        const std::string sink = run(std::string("pactl list short sinks | awk '$2 == \"") + target + "\" { print $1 }'");
+        // On a busy machine PipeWire drops a move that follows another one closely
+        ASSERT_TRUE(eventually([&] {
+            run("pactl move-sink-input " + stream + " " + target);
+            return eventually([&] { return run("pactl list short sink-inputs | cut -f2") == sink; }, 500ms);
+        })) << "the server didn't move the app";
         const std::string other = std::string(target) == "first" ? "second" : "first";
         EXPECT_TRUE(eventually([&] { return session(target, "Moving") && !session(other, "Moving"); })) << target;
     }
@@ -438,6 +443,8 @@ TEST_F(LinuxBackendTest, MeasuresPeaks)
     pMusic->changeMute(true);
     EXPECT_TRUE(eventually([&] { return pMusic->getPeak() == 0.0f; }));
 
+    // Or GNOME shows its microphone icon as long as a meter runs
+    EXPECT_NE(run("pactl list source-outputs").find("application.id = \"org.PulseAudio.pavucontrol\""), std::string::npos);
     m_pMixer->removeObserver(pObserver);
     EXPECT_TRUE(eventually([] { return run("pactl list short source-outputs").empty(); })) << "meters stay attached for nobody: " << run("pactl list source-outputs");
 }
