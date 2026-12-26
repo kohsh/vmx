@@ -93,6 +93,11 @@ jobs:
       matrix:
         os: [ ubuntu-22.04, ubuntu-24.04 ]
         preset: [ dev, asan, tsan ]
+        # GCC 11's ThreadSanitizer doesn't know pthread_cond_clockwait(), which
+        # std::condition_variable waits with: it reports locks as held that aren't.
+        exclude:
+          - os: ubuntu-22.04
+            preset: tsan
 
     runs-on: ${{ matrix.os }}
 

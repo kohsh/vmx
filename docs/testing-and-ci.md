@@ -318,7 +318,7 @@ Triggered on pushes to `main`, pull requests targeting `main`, and manual `workf
   - Runs the full GoogleTest suite (including `ConcurrencyStressTest`) and all `fuzz-corpus`
     replays (including multi-threaded `vf06`, `vf07`, and `vf10` seeds) under ASan+UBSan and TSan
     using the repository's `CMakePresets.json` definitions.
-- **`linux-backend` matrix (`ubuntu-22.04` and `ubuntu-24.04`, each with `dev`, `asan`, `tsan`)**:
+- **`linux-backend` matrix (`ubuntu-22.04` and `ubuntu-24.04`, with `dev`, `asan`, and on the latter `tsan`)**:
   - Runs `tests/linux/LinuxBackendTest.cpp` against PipeWire and against PulseAudio, three times each.
     `tests/linux/sound_server.sh` starts a private server with virtual devices, `pactl` plays the part
     of another mixer, and `pacat` that of the apps. Covers devices, the default, volume, mute, app
