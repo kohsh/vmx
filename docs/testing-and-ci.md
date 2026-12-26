@@ -319,10 +319,11 @@ Triggered on pushes to `main`, pull requests targeting `main`, and manual `workf
     replays (including multi-threaded `vf06`, `vf07`, and `vf10` seeds) under ASan+UBSan and TSan
     using the repository's `CMakePresets.json` definitions.
 - **`linux-backend` matrix (`ubuntu-22.04` and `ubuntu-24.04`, with `dev`, `asan`, and on the latter `tsan`)**:
-  - Runs `tests/linux/LinuxBackendTest.cpp` against PipeWire and against PulseAudio, three times each.
+  - Runs `tests/linux/LinuxBackendTest.cpp` against PipeWire and against PulseAudio, eight times each.
     `tests/linux/sound_server.sh` starts a private server with virtual devices, `pactl` plays the part
     of another mixer, and `pacat` that of the apps. Covers devices, the default, volume, mute, app
-    grouping, moves, peaks and a restart of the server.
+    grouping, moves, peaks and a restart of the server. `linux-backend-debian` repeats it on Debian 12,
+    whose PipeWire ended when asked for peaks only.
   - Locally on Linux, `ctest --preset dev -L integration` does the same, and skips a server that isn't
     installed.
 - **`fuzz` job (`ubuntu-latest`, pull requests touching `src/` or `include/`)**:

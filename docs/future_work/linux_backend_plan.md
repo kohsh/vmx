@@ -96,8 +96,8 @@ Without the library, `createVolumeMixer()` throws and names the package to
 install: waiting wouldn't help.
 
 **Peaks.** One recording stream for each sink input or sink monitor, with
-`PA_STREAM_PEAK_DETECT` at the sampling rate, only while an observer asks for
-peaks. These streams are marked so that mixers don't list them.
+plain audio, only while an observer asks for peaks (phase 0 ruled out
+`PA_STREAM_PEAK_DETECT`). These streams are marked so that mixers don't list them.
 
 **Devices.** Every sink is listed, virtual ones as well, as other mixers do:
 someone's default may well be a noise filter.
@@ -134,7 +134,8 @@ unsupported as today.
 | Assumption | Result |
 | :-- | :-- |
 | The peak of a single sink input can be read | Yes, exactly, on PipeWire and PulseAudio |
-| Short chunks give a smooth meter | **No.** On PipeWire 1.0, asking for 25 ms or less can silence native programs, and asking for only 40 values a second loses some. The backend asks for 50 ms and 200 values |
+| libpulse's peak detection makes good meters | **No.** On PipeWire 0.3.65 (Debian 12) it can end the whole sound server, and on 1.0 it loses values. The backend takes plain audio and finds the peaks itself |
+| Short chunks are harmless | **No.** On PipeWire 1.0, asking for 25 ms or less can silence native programs. The backend asks for 50 ms |
 | Apps say who they are | Native PipeWire programs have no `application.process.id`. `pipewire.sec.pid` fills in |
 | A meter can always be removed | **No.** On an idle device PipeWire never completes it, and libpulse can't remove it. Idle devices get none |
 

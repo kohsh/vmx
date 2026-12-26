@@ -21,20 +21,29 @@ namespace vmx::pulse
 inline constexpr std::chrono::milliseconds kMeterStep{25};
 
 /**
- * @brief Values a second a meter stream asks for.
+ * @brief Samples a second in a meter stream: plain audio.
  * @ingroup internal_linux
  *
- * Asking PipeWire 1.0 for just the 40 a second that are shown loses some of them, with pauses
- * of over a second in an app's meter. With 200 none is lost, and no pause exceeds 200 ms
- * (about a second on PipeWire 0.3.48, on a busy machine).
+ * libpulse can also deliver peaks only, a few a second (`PA_STREAM_PEAK_DETECT`). But that part
+ * of PipeWire loses values at some rates (1.0.5 at 40 a second) and ends the whole sound server
+ * at others (0.3.65 at 200). Plain audio works everywhere, and finding its peaks costs little.
  */
-inline constexpr uint32_t kMeterRate = 200;
-
-/** @brief Values combined into one step. @ingroup internal_linux */
-inline constexpr size_t kMeterValuesPerStep = kMeterRate * static_cast<size_t>(kMeterStep.count()) / 1000U;
+inline constexpr uint32_t kMeterRate = 48000;
 
 /**
- * @brief Values in each delivery of a meter stream: 50 ms.
+ * @brief Channels of a meter stream, of which the louder counts.
+ * @ingroup internal_linux
+ *
+ * Not one: mixing stereo to mono halves a sound on one side only, and PipeWire 0.3.65
+ * makes it louder by the square root of 2.
+ */
+inline constexpr uint8_t kMeterChannels = 2;
+
+/** @brief Samples combined into one step. @ingroup internal_linux */
+inline constexpr size_t kMeterValuesPerStep = kMeterChannels * kMeterRate * static_cast<size_t>(kMeterStep.count()) / 1000U;
+
+/**
+ * @brief Samples in each delivery of a meter stream: 50 ms.
  * @ingroup internal_linux
  *
  * Asking for 25 ms or less makes PipeWire 1.0 silence programs that use it natively, such as
@@ -53,11 +62,14 @@ inline constexpr size_t kMeterValuesPerChunk = 2U * kMeterValuesPerStep;
 class PulseMeterBuffer
 {
 public: /* Methods */
+    /** @param valuesPerStep How many values make a step; tests use fewer. */
+    explicit PulseMeterBuffer(size_t valuesPerStep = kMeterValuesPerStep) : m_valuesPerStep(valuesPerStep) {}
+
     /** @brief Adds a value from the stream; broken ones count as silence. */
     void push(float value)
     {
         m_step = std::max(m_step, std::isfinite(value) ? std::fabs(value) : 0.0f);
-        if (++m_valuesInStep < kMeterValuesPerStep)
+        if (++m_valuesInStep < m_valuesPerStep)
         {
             return;
         }
@@ -103,6 +115,7 @@ private: /* Members */
     static constexpr size_t kMaxLag = 10;                      ///< A quarter of a second
     static constexpr std::chrono::milliseconds kPatience{1500}; ///< Above the longest pause
 
+    const size_t m_valuesPerStep;
     std::deque<float> m_steps;
     float m_step = 0.0f;
     size_t m_valuesInStep = 0;

@@ -630,7 +630,7 @@ LinuxPulseClient::attachMeter(uint32_t monitorSource, uint32_t streamIndex)
     pa_sample_spec format{};
     format.format = PA_SAMPLE_FLOAT32NE;
     format.rate = kMeterRate;
-    format.channels = 1;
+    format.channels = kMeterChannels;
     pa_buffer_attr buffer{};
     buffer.maxlength = UINT32_MAX;
     buffer.fragsize = static_cast<uint32_t>(kMeterValuesPerChunk * sizeof(float));
@@ -676,7 +676,7 @@ LinuxPulseClient::attachMeter(uint32_t monitorSource, uint32_t streamIndex)
     }
     const std::string source = std::to_string(monitorSource);
     const auto flags = static_cast<pa_stream_flags_t>(
-        PA_STREAM_DONT_MOVE | PA_STREAM_PEAK_DETECT | PA_STREAM_ADJUST_LATENCY | PA_STREAM_DONT_INHIBIT_AUTO_SUSPEND);
+        PA_STREAM_DONT_MOVE | PA_STREAM_ADJUST_LATENCY | PA_STREAM_DONT_INHIBIT_AUTO_SUSPEND);
     if (m_api.pa_stream_connect_record(pMeter->pStream, source.c_str(), &buffer, flags) < 0)
     {
         detachMeter(*pMeter);

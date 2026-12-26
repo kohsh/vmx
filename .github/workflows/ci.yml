@@ -115,13 +115,41 @@ jobs:
           cmake --preset ${{ matrix.preset }} -DVMX_BUILD_EXAMPLES=OFF
           cmake --build --preset ${{ matrix.preset }} --target vmx_linux_tests
 
-      # Three times, as the order of events varies. A skipped test would pass, so ask for the server's name.
+      # Eight times, as the order of events varies. A skipped test would pass, so ask for the server's name.
       - name: Test with PipeWire and PulseAudio
         run: |
           for server in pipewire pulseaudio; do
             command -v "$server"
             ctest --preset ${{ matrix.preset }} -R "LinuxBackend.$server" --repeat until-fail:8 --output-on-failure
           done
+
+  # PipeWire 0.3.65: meters that ask for peaks only end its whole sound server.
+  linux-backend-debian:
+    runs-on: ubuntu-latest
+    container: debian:12
+
+    steps:
+      - name: Install the tools and PipeWire
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git cmake make g++ \
+            libpulse-dev pulseaudio-utils pipewire pipewire-bin pipewire-pulse wireplumber dbus
+          # WirePlumber watches the login service's folders
+          mkdir -p /run/systemd/seats /run/systemd/sessions /run/systemd/users /run/systemd/machines
+          useradd --create-home tester
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build
+        run: |
+          cmake --preset dev -DVMX_BUILD_EXAMPLES=OFF
+          cmake --build --preset dev --target vmx_linux_tests
+          chown -R tester .
+
+      - name: Test with PipeWire
+        run: |
+          command -v pipewire
+          su tester -c 'ctest --preset dev -R LinuxBackend.pipewire --repeat until-fail:8 --output-on-failure'
 
   fuzz:
     if: github.event_name == 'pull_request'

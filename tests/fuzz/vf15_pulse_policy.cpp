@@ -86,7 +86,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     }
     FUZZ_CHECK(toVmxVolume(loudest) >= 0.0f && toVmxVolume(loudest) <= kReportedVolumeLimit);
 
-    PulseMeterBuffer buffer;
+    constexpr size_t kValuesPerStep = 5U; // Small steps, so that inputs fill many
+    PulseMeterBuffer buffer(kValuesPerStep);
     float loudestIn = 0.0f;
     float loudestOut = 0.0f;
     const size_t steps = in.remaining();
@@ -105,7 +106,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             loudestOut = std::max(loudestOut, level);
         }
     }
-    for (size_t i = 0; i < kMeterValuesPerStep; i++) // Completes the last step
+    for (size_t i = 0; i < kValuesPerStep; i++) // Completes the last step
     {
         buffer.push(0.0f);
     }

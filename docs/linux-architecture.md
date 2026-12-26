@@ -10,7 +10,7 @@ therefore covers both.
 | `AudioDevice` | Sink; its name is the ID | `LinuxAudioDevice` |
 | `AudioSession` | All sink inputs of one app on one sink | `LinuxAudioSession`, `pulse::identifyApp()` |
 | Notifications | Subscription events, then a query for the details | `pulse::LinuxPulseClient`, `pulse::PulseObjectTracker` |
-| Peaks | A peak-detecting record stream for each sink and sink input | `pulse::LinuxPulseClient`, `pulse::PulseMeterBuffer` |
+| Peaks | A record stream for each sink and sink input that plays | `pulse::LinuxPulseClient`, `pulse::PulseMeterBuffer` |
 
 ---
 
@@ -71,21 +71,22 @@ itself (`PA_CONTEXT_NOAUTOSPAWN`).
 
 ## 5. Peak Meters
 
-Each meter is a record stream with `PA_STREAM_PEAK_DETECT`, bound to one sink input with
-`pa_stream_set_monitor_stream()`. The numbers it asks for were measured on PipeWire 1.0:
+Each meter is a record stream bound to one sink input with `pa_stream_set_monitor_stream()`. The
+choices below come from measurements on PipeWire 0.3.48, 0.3.65 and 1.0.5:
 
 | Choice | Reason |
 | :-- | :-- |
+| Stereo, of which the louder side counts | Mixed to mono, a sound on one side reads half as loud, and 0.3.65 also changes the level |
 | 50 ms in each delivery (`kMeterValuesPerChunk`) | With 25 ms or less, a program that uses PipeWire natively fell silent about every second time the meters were detached and attached again at once. With 50 ms it never did |
-| 200 values a second (`kMeterRate`) | With only the 40 that are shown, an app's meter lost values, and paused for over a second |
+| Plain audio, and peaks found here | libpulse's own peak detection (`PA_STREAM_PEAK_DETECT`) ended the whole sound server on 0.3.65 at 200 values a second, and lost values on 1.0.5 at 40 |
 | A quarter of a second of buffer (`pulse::PulseMeterBuffer`) | Values arrive in bursts, up to 0.2 seconds apart, and would make the meter flicker. The last value is held for up to 1.5 seconds. That hides nothing: a playing app sends values even when silent, and a paused one has no meter |
 | Meters stay for a second after the last use | An observer that comes right back finds them |
 | No meters where nothing plays | PipeWire completes a meter only once its device runs, and libpulse can't remove an incomplete one |
 
-**PipeWire 0.3** delivers one app's meter evenly and the others with pauses, some over a second
-(measured on 0.3.48; no setting avoids it). Those meters can freeze for a moment and, after 1.5
-seconds, drop to zero. Levels, volumes and everything else are right. Ubuntu 22.04 isn't affected
-unless PipeWire was set up there by hand: its default is PulseAudio.
+**PipeWire 0.3.48** (Ubuntu 22.04) delivers one app's meter evenly and the others with pauses,
+some over a second; no setting avoids it. Those meters can freeze for a moment. Levels, volumes and
+everything else are right, and Ubuntu 22.04 isn't affected unless PipeWire was set up there by hand:
+its default is PulseAudio. 0.3.65 (Debian 12) is even.
 
 ---
 
