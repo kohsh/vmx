@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <csignal>
+#include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -73,19 +74,33 @@ eventually(const std::function<bool()> &condition, std::chrono::milliseconds tim
     return true;
 }
 
+using Arguments = std::vector<std::string>;
+
 /** An app that plays a steady tone until it is destroyed. */
 class Player
 {
 public:
-    explicit Player(const std::string &sink, const std::string &arguments = "", const std::string &program = "")
+    /** Plays the tone to @p sink with pacat. */
+    explicit Player(const std::string &sink, const Arguments &extra = {}) : Player(pacat(sink, extra)) {}
+
+    /** Runs a program in the folder with the tone, which is also its standard input. */
+    explicit Player(const Arguments &command)
     {
-        const std::string command = program.empty()
-            ? "exec pacat --device=" + sink + " --format=float32le --rate=48000 --channels=2 --latency-msec=50 " + arguments + " < " + toneFile()
-            : "exec " + program;
+        std::vector<char *> argv;
+        for (const std::string &argument : command)
+        {
+            argv.push_back(const_cast<char *>(argument.c_str()));
+        }
+        argv.push_back(nullptr);
+        const std::string tone = toneFile();
         m_pid = fork();
         if (m_pid == 0)
         {
-            execl("/bin/sh", "sh", "-c", command.c_str(), static_cast<char *>(nullptr));
+            const int input = open(tone.c_str(), O_RDONLY | O_CLOEXEC);
+            if (input >= 0 && dup2(input, STDIN_FILENO) >= 0 && chdir(getenv("XDG_RUNTIME_DIR")) == 0)
+            {
+                execvp(argv.front(), argv.data());
+            }
             _exit(127);
         }
     }
@@ -121,19 +136,26 @@ public:
     }
 
 private:
+    static Arguments pacat(const std::string &sink, const Arguments &extra)
+    {
+        Arguments command{ "pacat", "--device=" + sink, "--format=float32le", "--rate=48000", "--channels=2", "--latency-msec=50" };
+        command.insert(command.end(), extra.begin(), extra.end());
+        return command;
+    }
+
     pid_t m_pid = -1;
 };
 
-/** The same tone as a WAV file: pw-play doesn't take raw samples. */
+/** The same tone as a WAV file, since pw-play doesn't take raw samples; returns its name. */
 std::string
 toneWave()
 {
     const std::string raw = Player::toneFile();
-    const std::string path = raw + ".wav";
+    const std::string name = "tone.wav";
     std::ifstream in(raw, std::ios::binary | std::ios::ate);
     const auto size = static_cast<uint32_t>(in.tellg());
     in.seekg(0);
-    std::ofstream out(path, std::ios::binary);
+    std::ofstream out(std::string(getenv("XDG_RUNTIME_DIR")) + "/" + name, std::ios::binary);
     const auto number = [&out](uint32_t value, int bytes) {
         for (int i = 0; i < bytes; i++)
         {
@@ -153,12 +175,12 @@ toneWave()
     out << "data";
     number(size, 4);
     out << in.rdbuf();
-    return path;
+    return name;
 }
 
 /** Starts an app and sets its volume like a mixer would: PipeWire 0.3 ignores the volume an app asks for. */
 std::unique_ptr<Player>
-startPlayer(const std::string &sink, const std::string &arguments, int percent)
+startPlayer(const std::string &sink, const Arguments &arguments, int percent)
 {
     const auto streams = [] { return std::stoi(run("pactl list short sink-inputs | wc -l")); };
     const int before = streams();
@@ -315,7 +337,7 @@ TEST_F(LinuxBackendTest, GoesAboveOneHundredPercent)
 
 TEST_F(LinuxBackendTest, ShowsAndControlsApps)
 {
-    const auto pPlayer = startPlayer("first", "--client-name=Music", 50);
+    const auto pPlayer = startPlayer("first", { "--client-name=Music" }, 50);
     const auto pMusic = waitForSession("first", "Music");
     ASSERT_NE(pMusic, nullptr);
     EXPECT_EQ(pMusic->getProcessId(), static_cast<uint32_t>(pPlayer->pid()));
@@ -332,7 +354,7 @@ TEST_F(LinuxBackendTest, ShowsAndControlsApps)
 
     std::shared_ptr<vmx::AudioSession> pGone;
     {
-        const Player other("first", "--client-name=Other");
+        const Player other("first", { "--client-name=Other" });
         pGone = waitForSession("first", "Other");
         EXPECT_EQ(sessions("first").size(), 2U);
     }
@@ -345,11 +367,11 @@ TEST_F(LinuxBackendTest, ShowsAndControlsApps)
 TEST_F(LinuxBackendTest, GroupsTheStreamsOfOneApp)
 {
     // Two tabs of one browser: the same process, at 80 % and 40 %
-    const std::string process = "--client-name=Browser --property=application.process.id=4242 ";
+    const Arguments process{ "--client-name=Browser", "--property=application.process.id=4242" };
     const auto pTab1 = startPlayer("first", process, 80);
     const auto pTab2 = startPlayer("first", process, 40);
-    const Player beep1("first", "--property=media.role=event");
-    const Player beep2("first", "--property=media.role=event");
+    const Player beep1("first", { "--property=media.role=event" });
+    const Player beep2("first", { "--property=media.role=event" });
 
     ASSERT_TRUE(eventually([] { return run("pactl list short sink-inputs | wc -l") == "4"; }));
     ASSERT_TRUE(eventually([this] { return sessions("first").size() == 2U && session("first", "Browser") && session("first", "System Sounds"); }));
@@ -367,7 +389,7 @@ TEST_F(LinuxBackendTest, GroupsTheStreamsOfOneApp)
 
 TEST_F(LinuxBackendTest, FollowsAnAppToAnotherDevice)
 {
-    const Player music("first", "--client-name=Moving");
+    const Player music("first", { "--client-name=Moving" });
     ASSERT_NE(waitForSession("first", "Moving"), nullptr);
     const std::string stream = run("pactl list short sink-inputs | cut -f1");
     for (const char *target : { "second", "first", "second" })
@@ -380,8 +402,8 @@ TEST_F(LinuxBackendTest, FollowsAnAppToAnotherDevice)
 
 TEST_F(LinuxBackendTest, MeasuresPeaks)
 {
-    const auto pMusicPlayer = startPlayer("first", "--client-name=Peaky", 100);
-    const auto pQuietPlayer = startPlayer("first", "--client-name=Quiet", 50);
+    const auto pMusicPlayer = startPlayer("first", { "--client-name=Peaky" }, 100);
+    const auto pQuietPlayer = startPlayer("first", { "--client-name=Quiet" }, 50);
     const auto pMusic = waitForSession("first", "Peaky");
     const auto pQuiet = waitForSession("first", "Quiet");
     ASSERT_TRUE(pMusic && pQuiet);
@@ -426,7 +448,7 @@ TEST_F(LinuxBackendTest, MetersNeverSilenceAnApp)
     std::unique_ptr<Player> pPlayer;
     if (std::string(getenv("VMX_TEST_SERVER")) == "pipewire")
     {
-        pPlayer = std::make_unique<Player>("", "", "pw-play " + toneWave());
+        pPlayer = std::make_unique<Player>(Arguments{ "pw-play", toneWave() });
     }
     else
     {
