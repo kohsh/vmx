@@ -36,3 +36,6 @@ build/
 
 # macOS metadata
 .DS_Store
+
+# Written by `cmake --system-information`
+/__cmake_systeminformation/
