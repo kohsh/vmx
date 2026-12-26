@@ -126,7 +126,9 @@ jobs:
   # PipeWire 0.3.65: meters that ask for peaks only end its whole sound server.
   linux-backend-debian:
     runs-on: ubuntu-latest
-    container: debian:12
+    container:
+      image: debian:12
+      options: --init # Something has to reap the servers the test stops
 
     steps:
       - name: Install the tools and PipeWire
