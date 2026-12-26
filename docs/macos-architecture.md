@@ -6,7 +6,7 @@ a low-level hardware abstraction layer (`AudioObject*`), a flat list of audio cl
 (`kAudioHardwarePropertyProcessObjectList`), and—starting in **macOS 14.2**—CoreAudio Process Taps
 (`AudioHardwareCreateProcessTap`) gated by **System Audio Recording** TCC permissions.
 
-To mold CoreAudio into the unified `vmx` model (`VolumeMixer` &rarr; `AudioDevice` &rarr;
+To mold CoreAudio into the unified VMX model (`VolumeMixer` &rarr; `AudioDevice` &rarr;
 `AudioSession`) without clicks, dropouts, feedback loops, or accidental app muting, the macOS
 backend composes a private aggregate-device interception pipeline, a real-time DSP gain ramper, a
 pause-retaining process tracker, and a persistent per-app settings cache.
@@ -161,7 +161,7 @@ application and writes tapped audio into it from the host process:
    excluded.
 3. **Self-PID exclusion**: When `MacOSVolumeMixer::refreshProcesses()` iterates
    `kAudioHardwarePropertyProcessObjectList`, it checks `kAudioProcessPropertyPID` against
-   `getpid()` and skips the host process itself. Without this guard, `vmx` would discover its own
+   `getpid()` and skips the host process itself. Without this guard, VMX would discover its own
    process outputting tapped audio through private aggregates, attach a tap to itself, and create a
    runaway audio feedback loop.
 
@@ -248,7 +248,7 @@ down its `AudioQueue` / `AUGraph` output stream. CoreAudio keeps the process ent
 If `MacOSVolumeMixer` destroyed the `MacOSAudioSession` and its `MacOSProcessTap` whenever
 `kAudioProcessPropertyDevices` went empty, two severe UX bugs would occur:
 1. The app would vanish from the volume mixer UI every time the user paused playback.
-2. When the user pressed Play again, CoreAudio would start playing audio *before* `vmx` received
+2. When the user pressed Play again, CoreAudio would start playing audio *before* VMX received
    the HAL notification and rebuilt a process tap, leaking a loud burst of unattenuated audio!
 
 `vmx::ProcessDeviceTracker<AudioObjectID, AudioDeviceID>` (factored into a pure C++20 header under
@@ -337,7 +337,7 @@ down to every session beside the cache:
   the session name, the same keys VMX Deck used, so its `app-volumes.txt` files carry over.
 - **Restore**: a session with no `SessionStateCache` entry starts at its remembered volume, set
   before the tap is created like any cached volume, so the app is never heard louder first.
-- **Remember**: `changeVolume()` remembers the new volume. Only `vmx` changes per-app volume on
+- **Remember**: `changeVolume()` remembers the new volume. Only VMX changes per-app volume on
   macOS, so that sees every change. A thread of its own writes the file a second after the first
   unsaved change (one write for a whole slider drag), and the destructor writes what is left.
   Mute is not remembered. `volumeMemoryError()` reports a file that can't be read or written.
@@ -440,7 +440,7 @@ Key engineering details of this state machine:
    dropouts. Keeping the tap active lets `dsp::applyRampedGain()` transition `99% <-> 100%` smoothly.
 3. **Silent-active TCC diagnostic hint**: In `MacOSAudioSession::peakSample()`, if a session reports
    `State::Active` (`kAudioProcessPropertyIsRunningOutput == 1`) while still un-authorized for
-   `kSilentActivePollThreshold = 8` consecutive peak polls, `vmx` emits a one-shot `LogLevel::Info`
+   `kSilentActivePollThreshold = 8` consecutive peak polls, VMX emits a one-shot `LogLevel::Info`
    hint directing the user to *System Settings &rarr; Privacy & Security &rarr; System Audio
    Recording*.
 

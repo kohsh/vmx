@@ -3,10 +3,10 @@
 Windows exposes rich, native audio-mixer primitives through the **Core Audio / WASAPI / MMDevice**
 COM APIs (`IMMDeviceEnumerator`, `IAudioEndpointVolume`, `IAudioSessionManager2`,
 `ISimpleAudioVolume`, and `IAudioMeterInformation`). Unlike macOS, Windows handles per-application
-gain attenuation and peak metering natively inside the OS audio engine—so `vmx` does not need to
+gain attenuation and peak metering natively inside the OS audio engine—so VMX does not need to
 intercept PCM buffers.
 
-However, molding WASAPI and COM cleanly into the `vmx` model requires carefully overcoming a
+However, molding WASAPI and COM cleanly into the VMX model requires carefully overcoming a
 different set of platform hazards: mixed render/capture and multi-state device enumeration, COM
 threading apartment mismatches, C++ exceptions crossing COM ABI vtables, opaque or empty session
 display names, and **WASAPI's infamous re-entrant deadlock** when unregistering session callbacks
@@ -99,7 +99,7 @@ capture (`eCapture`, microphones) and render (`eRender`, speakers/headphones), a
 endpoint states (`ACTIVE`, `DISABLED`, `NOTPRESENT`, `UNPLUGGED`), and across all three default
 device roles (`eConsole`, `eMultimedia`, `eCommunications`).
 
-`vmx` models a clean set of **active output devices** with a single boolean `isDefault()`.
+VMX models a clean set of **active output devices** with a single boolean `isDefault()`.
 `WindowsVolumeMixer` and `CMMNotificationClient` mold WASAPI to this contract via the following
 state machine:
 
@@ -243,7 +243,7 @@ declared **last** among all data members. C++ destroys members in reverse declar
 ## 4. COM Apartment Discipline, RAII & ABI Exception Firewall (`WindowsUtils.h`)
 
 ### Apartment-Safe `CoInitializer`
-COM requires every thread invoking COM methods to have initialized an apartment, yet `vmx` cannot
+COM requires every thread invoking COM methods to have initialized an apartment, yet VMX cannot
 control which threads host applications use (UI frameworks like WPF/Win32/Qt typically initialize
 their main thread as STA, whereas background worker threads like `PeriodicWorkThread` or caller
 worker pools may have no COM apartment at all).
@@ -339,11 +339,11 @@ digraph WindowsDisplayName {
   `WindowsAudioSession::peakSample()`, a `m_bLoggedPeakFailure` latch throttles transient
   `GetPeakValue` failures (for example while a session is expiring) to a single `LogLevel::Info`
   message per outage and reports `0.0f`.
-- **Per-channel session volume (`OnChannelVolumeChanged`)**: Deliberately ignored. `vmx` exposes a
+- **Per-channel session volume (`OnChannelVolumeChanged`)**: Deliberately ignored. VMX exposes a
   single normalized scalar master volume per session (`ISimpleAudioVolume::Get/SetMasterVolume`)
   for cross-platform parity with macOS.
 - **WASAPI session grouping (`OnGroupingParamChanged`)**: Deliberately ignored rather than merging
-  sessions that share a WASAPI grouping GUID. `vmx` exposes each `IAudioSessionControl` instance
+  sessions that share a WASAPI grouping GUID. VMX exposes each `IAudioSessionControl` instance
   individually (with its PID, name, and `isSystemSounds()` flag) so higher-level consumers can
   choose their own grouping policy (e.g., grouping by executable/app identity).
 - **Control capability**: Because Windows requires no interactive OS capture permission for WASAPI

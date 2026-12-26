@@ -26,7 +26,7 @@ namespace vmx
 {
 
 /**
- * @brief Internal implementation utilities not part of the public vmx API.
+ * @brief Internal implementation utilities not part of the public VMX API.
  * @ingroup internal_core
  */
 namespace detail

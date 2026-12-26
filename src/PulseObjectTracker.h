@@ -72,7 +72,7 @@ struct DeviceView
     bool operator==(const DeviceView &) const = default;
 };
 
-/** @brief Everything vmx shows, by device ID. @ingroup internal_linux */
+/** @brief Everything VMX shows, by device ID. @ingroup internal_linux */
 using MixerView = std::map<std::string /*deviceId*/, DeviceView>;
 
 /**
@@ -129,7 +129,7 @@ public: /* Methods */
     /** @brief The known streams by index. */
     const std::map<uint32_t, StreamInfo> &streams() const { return m_streams; }
 
-    /** @brief Builds what vmx shows. */
+    /** @brief Builds what VMX shows. */
     MixerView view() const
     {
         MixerView result;

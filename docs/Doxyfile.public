@@ -3,7 +3,7 @@
 
 @INCLUDE               = docs/Doxyfile.common
 
-PROJECT_NAME           = "vmx"
+PROJECT_NAME           = "VMX"
 PROJECT_BRIEF          = "Public C++20 API — Cross-Platform Volume Mixer Library"
 HTML_OUTPUT            = html
 

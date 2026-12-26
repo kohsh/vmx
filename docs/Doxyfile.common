@@ -1,4 +1,4 @@
-# Shared Doxygen configuration for vmx (included by Doxyfile.public and Doxyfile.internal)
+# Shared Doxygen configuration for VMX (included by Doxyfile.public and Doxyfile.internal)
 
 PROJECT_NUMBER         = 0.5.2
 PROJECT_LOGO           = docs/logo.svg

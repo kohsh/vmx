@@ -70,7 +70,7 @@ namespace vmx::pulse
  * @brief Pointers to the libpulse functions, by their own names.
  * @ingroup internal_linux
  *
- * libpulse is LGPL and may be missing, so vmx neither links to it nor ships it:
+ * libpulse is LGPL and may be missing, so VMX neither links to it nor ships it:
  * load() opens the copy the system has. It stays loaded for the life of the process.
  */
 struct LinuxPulseApi

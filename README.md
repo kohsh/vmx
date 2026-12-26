@@ -1,12 +1,12 @@
-# <img src="docs/logo.svg" alt="" width="40" align="top"> vmx
+# <img src="docs/logo.svg" alt="" width="40" align="top"> VMX
 
 [![CI](https://github.com/kohsh/vmx/actions/workflows/ci.yml/badge.svg)](https://github.com/kohsh/vmx/actions/workflows/ci.yml)
 [![Docs](https://github.com/kohsh/vmx/actions/workflows/docs.yml/badge.svg)](https://kohsh.github.io/vmx/)
 
-`vmx` is a C++20 volume mixer library for Windows (WASAPI), macOS (CoreAudio) and Linux (PipeWire and PulseAudio). It discovers audio output devices and per-application sessions, controls their volume and mute state, and streams live peak levels behind a single platform-agnostic API.
+VMX is a C++20 volume mixer library for Windows (WASAPI), macOS (CoreAudio) and Linux (PipeWire and PulseAudio). It discovers audio output devices and per-application sessions, controls their volume and mute state, and streams live peak levels behind a single platform-agnostic API.
 
 <p align="center">
-  <img src="./examples/ftxui-observer/capture.gif" alt="vmx terminal mixer demo">
+  <img src="./examples/ftxui-observer/capture.gif" alt="VMX terminal mixer demo">
 </p>
 
 ## Features
@@ -30,7 +30,7 @@
 ### Linux
 
 - Building needs libpulse's headers: `libpulse-dev` (Debian, Ubuntu), `pulseaudio-libs-devel` (Fedora) or `libpulse` (Arch). `-DVMX_LINUX_PULSE=OFF` builds without a Linux backend.
-- At run time, `vmx` opens the system's libpulse. It isn't linked or shipped. `vmx::createVolumeMixer()` throws if it is missing. If no sound server is running, the mixer starts empty and waits for one.
+- At run time, VMX opens the system's libpulse. It isn't linked or shipped. `vmx::createVolumeMixer()` throws if it is missing. If no sound server is running, the mixer starts empty and waits for one.
 - An app's streams on one device are one session.
 - Volumes can go up to 150 %: `VolumeMixer::maxVolume()` is 1.5, and 1.0 on the other platforms. A volume that another program set higher is reported as it is.
 
@@ -40,7 +40,7 @@ On macOS 14.2+, per-application volume, mute, and peak metering use CoreAudio pr
 
 - Embed an `Info.plist` containing `NSAudioCaptureUsageDescription` (see [`examples/ftxui-observer/Info.plist`](examples/ftxui-observer/Info.plist)) and sign the binary (ad-hoc signing works for local builds).
 - Grant permission under **System Settings → Privacy & Security → Screen & System Audio Recording** when prompted.
-- Until authorization is observed, `vmx` monitors taps passively (`CATapUnmuted`) so applications are never accidentally silenced, and exposes live permission state via `AudioSession::getControlCapability()`, `AudioSession::canControlVolume()`, and `Observer::onControlCapabilityChange()`.
+- Until authorization is observed, VMX monitors taps passively (`CATapUnmuted`) so applications are never accidentally silenced, and exposes live permission state via `AudioSession::getControlCapability()`, `AudioSession::canControlVolume()`, and `Observer::onControlCapabilityChange()`.
 - Once authorization is confirmed, process taps remain active across pauses and volume adjustments (`0%–100%`) so playback resumes and transitions smoothly without audio glitches.
 
 ## Quick Start

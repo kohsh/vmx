@@ -13,6 +13,6 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>vmx requires System Audio Recording access to monitor peak levels and control per-application volume and mute.</string>
+    <string>VMX requires System Audio Recording access to monitor peak levels and control per-application volume and mute.</string>
 </dict>
 </plist>

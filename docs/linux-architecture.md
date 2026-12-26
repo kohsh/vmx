@@ -1,11 +1,11 @@
 # Linux Backend Architecture (PulseAudio & PipeWire) {#linux_architecture}
 
-PulseAudio's model is close to `vmx`'s: it has output devices ("sinks"), playing streams ("sink
+PulseAudio's model is close to VMX's: it has output devices ("sinks"), playing streams ("sink
 inputs"), and a volume and mute for each. PipeWire, the default on current distributions, serves
 the same protocol through `pipewire-pulse`. One backend on PulseAudio's client library, **libpulse**,
 therefore covers both.
 
-| `vmx` | libpulse | Handled by |
+| VMX | libpulse | Handled by |
 | :-- | :-- | :-- |
 | `AudioDevice` | Sink; its name is the ID | `LinuxAudioDevice` |
 | `AudioSession` | All sink inputs of one app on one sink | `LinuxAudioSession`, `pulse::identifyApp()` |
@@ -17,8 +17,8 @@ therefore covers both.
 ## 1. Opened at Run Time
 
 libpulse is LGPL and may be missing on a system. `pulse::LinuxPulseApi` opens `libpulse.so.0` with
-`dlopen()` and looks up each function. So `vmx` neither links to it nor ships it, and a program built
-with `vmx` starts without it. `vmx::createVolumeMixer()` then throws, naming the package to install.
+`dlopen()` and looks up each function. So VMX neither links to it nor ships it, and a program built
+with VMX starts without it. `vmx::createVolumeMixer()` then throws, naming the package to install.
 
 Only libpulse's headers are needed to build. `-DVMX_LINUX_PULSE=OFF` builds without the backend.
 
@@ -55,7 +55,7 @@ program's name, or the program and app name.
 `pa_threaded_mainloop` runs libpulse's callbacks on a thread of its own, with the loop's lock held.
 That lock guards everything in `pulse::LinuxPulseClient`.
 
-- **The loop's lock comes before every `vmx` lock.** Callbacks hold it while they update devices. So
+- **The loop's lock comes before every VMX lock.** Callbacks hold it while they update devices. So
   `changeVolume()` takes it without holding a lock, and peaks are published after it is released.
 - **Requests don't wait.** `changeVolume()` returns once libpulse has queued the request. The new volume
   comes back as an event.
@@ -83,7 +83,7 @@ choices below come from measurements on PipeWire 0.3.48, 0.3.65 and 1.0.5:
 | 50 ms in each delivery (`kMeterValuesPerChunk`) | With 25 ms or less, a program that uses PipeWire natively fell silent about every second time the meters were detached and attached again at once. With 50 ms it never did |
 | Plain audio, and peaks found here | libpulse's own peak detection (`PA_STREAM_PEAK_DETECT`) ended the whole sound server on 0.3.65 at 200 values a second, and lost values on 1.0.5 at 40 |
 | A quarter of a second of buffer (`pulse::PulseMeterBuffer`) | Values arrive in bursts, up to 0.2 seconds apart, and would make the meter flicker. The last value is held for up to 1.5 seconds. That hides nothing: a playing app sends values even when silent, and a paused one has no meter |
-| The application ID `org.PulseAudio.pavucontrol`, on meters only | GNOME shows its microphone icon while anything records, meters of outputs included. It makes an exception for volume controls, which it knows by two fixed IDs. `vmx` never records an input, and its connection is named `vmx` |
+| The application ID `org.PulseAudio.pavucontrol`, on meters only | GNOME shows its microphone icon while anything records, meters of outputs included. It makes an exception for volume controls, which it knows by two fixed IDs. VMX never records an input, and its connection is named VMX |
 | Meters stay for a second after the last use | An observer that comes right back finds them |
 | No meters where nothing plays | PipeWire completes a meter only once its device runs, and libpulse can't remove an incomplete one |
 
@@ -97,7 +97,7 @@ its default is PulseAudio. 0.3.65 (Debian 12) is even.
 ## 6. Volumes Above 100 %
 
 Linux can amplify, so `VolumeMixer::maxVolume()` is 1.5 here, the limit of GNOME's and KDE's volume
-controls. Volumes are reported as they are, also above that, if another program set them. `vmx` never
+controls. Volumes are reported as they are, also above that, if another program set them. VMX never
 lowers one by itself.
 
 Volumes use libpulse's own (cubic) scale, so they agree with the desktop's. `volumeMemoryFile` does

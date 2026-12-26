@@ -1,9 +1,9 @@
-# Fuzzing Plan: vmx
+# Fuzzing Plan: VMX
 
 **Status:** done (2026-12-25). Every item is implemented, and all 13 planned targets
 ran for an hour each in CI without a finding. The weekly run repeats that.
 
-`vmx` has no network code and reads one file of its own. What it can't
+VMX has no network code and reads one file of its own. What it can't
 control is the operating system: process paths, bundle IDs, device names and
 formats, version resources inside other people's programs, and the order in
 which devices and applications come and go. It also runs a real-time audio
@@ -119,7 +119,7 @@ the same function; consider refusing them in the store as well.
 
 ## Build
 
-- `vmx` is a standalone library, so it doesn't use Embr's helper: a short
+- VMX is a standalone library, so it doesn't use Embr's helper: a short
   `vmx_add_fuzzer()` in `tests/fuzz/CMakeLists.txt`, the option
   `VMX_BUILD_FUZZERS` (off by default, never installed) and a `fuzz` preset
   using Clang with `-fsanitize=fuzzer,address,undefined`. `vmx_core` needs
@@ -150,7 +150,7 @@ This adds no macOS job.
    that reads better.
 3. If behaviour changes for library users (a clamped volume, say), document it
    on the public method.
-4. VMX Deck pins a `vmx` version: release the fix, then move its pin.
+4. VMX Deck pins a VMX version: release the fix, then move its pin.
 
 ## Order
 

@@ -1,6 +1,6 @@
 /**
  * @file Log.h
- * @brief Process-wide diagnostic logging interface for vmx.
+ * @brief Process-wide diagnostic logging interface for VMX.
  * @ingroup public_api
  */
 
@@ -14,7 +14,7 @@ namespace vmx
 {
 
 /**
- * @brief Severity levels emitted by vmx diagnostic logging.
+ * @brief Severity levels emitted by VMX diagnostic logging.
  * @ingroup public_api
  */
 enum class LogLevel

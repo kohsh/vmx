@@ -3,7 +3,7 @@
 
 @INCLUDE               = docs/Doxyfile.common
 
-PROJECT_NAME           = "vmx (Internals)"
+PROJECT_NAME           = "VMX (Internals)"
 PROJECT_BRIEF          = "Internal Implementation Documentation — Core Infrastructure & OS Backends"
 HTML_OUTPUT            = html/internal
 

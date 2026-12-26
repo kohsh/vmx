@@ -1,16 +1,16 @@
-# vmx — Public C++20 API Documentation
+# VMX — Public C++20 API Documentation
 
 @htmlonly
 <div class="vmx-scope-banner">
   <strong>Scope: Public Library Interface (<code>include/vmx/</code>)</strong><br/>
-  You are viewing the stable consumer API for <code>vmx</code>. Internal backend classes and
+  You are viewing the stable consumer API for VMX. Internal backend classes and
   implementation details are intentionally excluded from this view.<br/>
   Looking for contributor docs? Switch to
   <a href="internal/index.html">Internal Implementation Documentation &rarr;</a>
 </div>
 @endhtmlonly
 
-**vmx** (*Volume Mixer*) is a cross-platform C++20 library for discovering audio output devices,
+**VMX** (*Volume Mixer*) is a cross-platform C++20 library for discovering audio output devices,
 monitoring and controlling master and per-application audio sessions, and sampling peak levels on
 **Windows (WASAPI)**, **macOS (CoreAudio / Process Taps)** and **Linux (PipeWire / PulseAudio)** without leaking OS headers to consumers.
 
@@ -39,7 +39,7 @@ monitoring and controlling master and per-application audio sessions, and sampli
 
 ## Public Object Model & Ownership
 
-@dot "Public vmx object hierarchy, ownership semantics, and pull/push consumer interaction"
+@dot "Public VMX object hierarchy, ownership semantics, and pull/push consumer interaction"
 digraph PublicApiModel {
     rankdir=LR;
     bgcolor="white";
