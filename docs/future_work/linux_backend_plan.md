@@ -1,8 +1,8 @@
 # Linux Backend Plan: vmx
 
-**Status:** phases 0 to 4 are done (2026-12-25), apart from the release. VMX Deck's half is
-[its own plan](https://github.com/kohsh/vmx-deck/blob/main/docs/future_work/linux_plan.md).
-Both are released together.
+**Status:** done, released as v0.6.0 (2026-12-26). [Linux Backend Architecture](../linux-architecture.md)
+describes the result. VMX Deck's half was
+[its own plan](https://github.com/kohsh/vmx-deck/blob/main/docs/agent_archive/linux_plan.md), released as 0.7.0.
 
 On Linux, `createVolumeMixer()` throws "not implemented for this platform".
 VMX Deck's Linux server therefore only works with `--mock-mixer`. This plan
