@@ -14,7 +14,7 @@ SPDX-License-Identifier = "MIT AND Apache-2.0"
 
 # This talks about licence tags, and would be read as having them.
 [[annotations]]
-path = "docs/agent_archive/licensing_compliance_plan.md"
+path = "docs/agent_archive/2026-12-24_licensing_compliance_plan.md"
 precedence = "override"
 SPDX-FileCopyrightText = "2023 Kyle O'Shaughnessy"
 SPDX-License-Identifier = "MIT"

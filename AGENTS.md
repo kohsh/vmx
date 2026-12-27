@@ -37,6 +37,8 @@ this file to match.
 - Plans still to do, or in progress, are in [`docs/future_work/`](docs/future_work/).
   Finished ones are in [`docs/agent_archive/`](docs/agent_archive/): history only, and
   maybe stale. Don't carry out a plan from there.
+- **A plan's name starts with the day it was written:** `YYYY-MM-DD_<topic>_plan.md`, so
+  that a folder sorts from the oldest to the newest. The date never changes afterwards.
 - **Finishing a plan includes moving it.** When its last item is done, in the same change:
   1. set its status to done, with the date and the release;
   2. `git mv` it from `docs/future_work/` to `docs/agent_archive/`;
