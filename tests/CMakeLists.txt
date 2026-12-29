@@ -58,7 +58,10 @@ else()
     target_compile_options(vmx_tests PRIVATE -Wall -Wextra -Wpedantic -Werror -Wshadow)
 endif()
 
+# The build runs the program once to list its tests. CMake's own limit, 5 s, is too short
+# for a build machine that stands still for a moment.
 gtest_discover_tests(vmx_tests
+    DISCOVERY_TIMEOUT 60
     PROPERTIES
         LABELS "unit"
         TIMEOUT 15
