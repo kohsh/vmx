@@ -6,7 +6,7 @@ acquired by Runner of type hosted even after multiple attempts"), which
 happens when its macOS arm64 runners run short. Those jobs never ran, so
 rerunning them loses nothing. A job cancelled for any other reason (a newer
 push superseded the run, someone cancelled it) or a job that failed is left
-alone.
+alone, and so is a run that nobody needs any more (superseded()).
 
 Usage (CI passes these from the workflow_run event):
   rerun_unacquired.py --repo OWNER/NAME --run ID [--max-attempts N] [--dry-run]
@@ -45,15 +45,25 @@ def unacquired_jobs(repo: str, run: dict) -> list[str]:
     return names
 
 
-def superseded(repo: str, run: dict) -> bool:
-    """True if the run is for a pull request whose head has moved on."""
-    if run["event"] != "pull_request":
-        return False
-    for pr in run.get("pull_requests") or []:
-        head = api(f"repos/{repo}/pulls/{pr['number']}")["head"]["sha"]
-        if head != run["head_sha"]:
-            return True
-    return False
+def superseded(repo: str, run: dict) -> str | None:
+    """Why nobody needs this run any more, or None: a retry of it would only keep a runner from
+    a newer one. A pull request's run is outdated when the request has a newer commit or is
+    closed; a branch's when the same workflow has a run for a newer push."""
+    if run["event"] == "pull_request":
+        # GitHub leaves `pull_requests` empty once the request is closed, and for a fork's, which
+        # the commit may not lead to, either: that one is retried.
+        number = next((pr["number"] for pr in run.get("pull_requests") or []), None)
+        found = [api(f"repos/{repo}/pulls/{number}")] if number else \
+            api(f"repos/{repo}/commits/{run['head_sha']}/pulls")
+        if not found or any(pr["state"] == "open" and pr["head"]["sha"] == run["head_sha"] for pr in found):
+            return None
+        return "The pull request is closed or has a newer commit"
+    if run["event"] == "push":
+        newer = api(f"repos/{repo}/actions/workflows/{run['workflow_id']}/runs"
+                    f"?branch={run['head_branch']}&event=push&per_page=1")["workflow_runs"]
+        if newer and newer[0]["run_number"] > run["run_number"]:
+            return f"{run['head_branch']} has a run for a newer push"
+    return None
 
 
 def main() -> int:
@@ -75,8 +85,9 @@ def main() -> int:
     if run["run_attempt"] >= args.max_attempts:
         print(f"Already on attempt {run['run_attempt']} of {args.max_attempts}; not rerunning.")
         return 0
-    if superseded(args.repo, run):
-        print("The pull request has a newer commit; not rerunning.")
+    outdated = superseded(args.repo, run)
+    if outdated:
+        print(f"{outdated}; not rerunning.")
         return 0
     if args.dry_run:
         print("Dry run: would rerun the failed and cancelled jobs.")
