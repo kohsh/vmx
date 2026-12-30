@@ -67,6 +67,25 @@ gtest_discover_tests(vmx_tests
         TIMEOUT 15
 )
 
+# VersionResource.AgreesWithWindowsOnSystemPrograms reads every program in System32. On a
+# fresh build machine the first opening of each takes time the test can't control: 7.5 s to
+# more than 25 s on GitHub's Windows runners, 0.03 to 0.08 s once the files have been opened
+# (VMX's own reading takes 1 ms). It gets 120 s; the others keep 15 s. The discovered tests
+# exist only when CTest runs, so the limit is set from a file CTest reads after them, which
+# ignores a name it doesn't know: the configure checks that the test still has this one.
+if (WIN32)
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VersionResourceTest.cpp" vmx_tests_slow
+        REGEX "^TEST\\(VersionResource, AgreesWithWindowsOnSystemPrograms\\)")
+    if (NOT vmx_tests_slow)
+        message(FATAL_ERROR "VersionResource.AgreesWithWindowsOnSystemPrograms is gone from "
+            "VersionResourceTest.cpp: give its new name the 120 s limit below.")
+    endif()
+    set(vmx_tests_timeouts "${CMAKE_CURRENT_BINARY_DIR}/vmx_tests_timeouts.cmake")
+    file(WRITE "${vmx_tests_timeouts}"
+        "set_tests_properties(VersionResource.AgreesWithWindowsOnSystemPrograms PROPERTIES TIMEOUT 120)\n")
+    set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${vmx_tests_timeouts}")
+endif()
+
 if (VMX_INSTALL)
     add_test(
         NAME Packaging.FindPackageConsumerSmoke
