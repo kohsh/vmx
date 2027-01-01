@@ -378,18 +378,21 @@ TEST(WindowsAudioDeviceTest, ExpiringSessionsUseTwoPhaseDormantTeardownAndSweepC
         // Expire session 1: QueuedWorkThread removes it asynchronously. Its CAudioSessionEvents
         // is unregistered, while its CAudioSessionLifetimeObserver stays dormant (1 listener left).
         for (HRESULT hr : fakeSess1->fireStateChanged(AudioSessionStateExpired)) { EXPECT_EQ(hr, S_OK); }
-        ASSERT_TRUE(waitUntil([&] { return device->getSessions().size() == 1u; }));
+        // The session leaves the map before the worker thread drops its last reference, which
+        // is what unregisters its callbacks: wait for both.
+        ASSERT_TRUE(waitUntil([&] {
+            return device->getSessions().size() == 1u && fakeSess1->listenerCount() == 1u;
+        }));
         EXPECT_FALSE(device->getSessions().contains("sess-exp-1"));
-        EXPECT_EQ(fakeSess1->listenerCount(), 1u);
 
         // Expire session 2: killSession sweeps session 1's dormant lifetime observer first,
         // then removes session 2 and marks session 2's lifetime observer dormant.
         for (HRESULT hr : fakeSess2->fireStateChanged(AudioSessionStateExpired)) { EXPECT_EQ(hr, S_OK); }
-        ASSERT_TRUE(waitUntil([&] { return device->getSessions().empty(); }));
-        EXPECT_EQ(fakeSess1->listenerCount(), 0u);
-        EXPECT_EQ(fakeSess1->refCount(), sess1StartRef);
+        ASSERT_TRUE(waitUntil([&] {
+            return device->getSessions().empty() && fakeSess1->listenerCount() == 0u &&
+                   fakeSess1->refCount() == sess1StartRef && fakeSess2->listenerCount() == 1u;
+        }));
         EXPECT_TRUE(fakeSess1->allRefCountsAtBaseline());
-        EXPECT_EQ(fakeSess2->listenerCount(), 1u);
 
         flushDispatcher();
     }

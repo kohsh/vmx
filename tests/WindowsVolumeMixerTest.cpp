@@ -320,8 +320,11 @@ TEST(WindowsVolumeMixerTest, DeviceRemovalStateChangesAndReconnectionWorkInOrder
         dev2Ptr.reset();
         dev2->setState(DEVICE_STATE_UNPLUGGED);
         EXPECT_EQ(enumerator->fireDeviceStateChanged(L"dev-2", DEVICE_STATE_UNPLUGGED)[0], S_OK);
-        ASSERT_TRUE(waitUntil([&] { return !mixer->getDevices().contains("dev-2"); }));
-        EXPECT_EQ(dev2->refCount(), dev2Baseline + 1); // +1 from mixer's initial IMMDeviceCollection
+        // The device leaves the map before the worker thread releases its COM references: wait
+        // for both. +1 from the mixer's initial IMMDeviceCollection.
+        ASSERT_TRUE(waitUntil([&] {
+            return !mixer->getDevices().contains("dev-2") && dev2->refCount() == dev2Baseline + 1;
+        }));
 
         // Re-plugging dev-2 (state becomes ACTIVE) re-adds it via tryAddRenderDevice.
         dev2->setState(DEVICE_STATE_ACTIVE);
