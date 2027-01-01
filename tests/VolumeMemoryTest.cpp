@@ -370,3 +370,30 @@ TEST(
 }
 
 } // namespace
+
+TEST(
+    AppVolumeStoreTest,
+    AnEmptyFileIsReportedAsUnreadable
+)
+{
+    const TempFile file;
+    file.write("");
+    const AppVolumeStore store(file.path);
+    EXPECT_EQ(store.loadError(), "can't read " + file.path.string());
+    EXPECT_EQ(store.size(), 0U);
+}
+
+TEST(
+    AppVolumeStoreTest,
+    AFolderThatCannotBeMadeIsReported
+)
+{
+    const TempFile file;
+    file.write("a file, not a folder");
+    AppVolumeStore store(file.path / "volumes.txt");
+    ASSERT_TRUE(store.remember("name:Music", 0.5F));
+    std::string error;
+    EXPECT_FALSE(store.save(error));
+    EXPECT_TRUE(error.starts_with("can't write ")) << error;
+    EXPECT_EQ(file.read(), "a file, not a folder");
+}

@@ -217,3 +217,32 @@ TEST(PeakRateTest, PeaksAfterTheMixerIsGoneGoNowhere)
     EXPECT_FLOAT_EQ(device->getPeak(), 0.3f);
     flushDispatcher();
 }
+
+TEST(PeakRateTest, NoObserverMeansNoRate)
+{
+    Rig rig;
+    rig.mixer->setPeakRate(nullptr, PeakRate::Hz40);
+    rig.mixer->addObserver(nullptr, true, PeakRate::Hz40);
+    EXPECT_EQ(rig.mixer->activePeakRate(), PeakRate::Off);
+}
+
+TEST(PeakRateTest, AReplacedDeviceOrSessionStopsSendingPeaks)
+{
+    Rig rig;
+    auto obs = std::make_shared<StrictMock<MockMixerObserver>>();
+    rig.mixer->addObserver(obs, false, PeakRate::Hz40);
+
+    EXPECT_CALL(*obs, onAudioDeviceAdded("dev", _));
+    auto newSession = std::make_shared<FakeAudioSession>();
+    rig.device->attachSession("app", newSession);
+    auto newDevice = std::make_shared<FakeAudioDevice>();
+    rig.session->setPeak(0.2f); // Replaced: goes nowhere.
+    EXPECT_CALL(*obs, onPeakSample("dev", "app", FloatNear(0.4f, 1e-6f)));
+    newSession->setPeak(0.4f);
+
+    rig.mixer->attachDevice("dev", newDevice);
+    rig.device->setPeak(0.6f); // Replaced: goes nowhere.
+    EXPECT_CALL(*obs, onPeakSample("dev", "", FloatNear(0.8f, 1e-6f)));
+    newDevice->setPeak(0.8f);
+    flushDispatcher();
+}

@@ -70,3 +70,11 @@ TEST(VolumeMixerTest, ThrowingOnInitialDeviceSnapshotStillDeliversRemainingDevic
     mixer->addObserver(obs, true);
     flushDispatcher();
 }
+
+TEST(VolumeMixerTest, RemovingAnUnknownDeviceLeavesTheOthers)
+{
+    auto mixer = std::make_shared<FakeVolumeMixer>();
+    mixer->attachDevice("dev-1", std::make_shared<FakeAudioDevice>());
+    mixer->detachDevice("dev-2");
+    EXPECT_TRUE(mixer->getDevices().contains("dev-1"));
+}
