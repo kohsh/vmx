@@ -22,14 +22,16 @@ MacOSAudioDevice::MacOSAudioDevice(
     AudioDeviceID deviceId,
     bool bDefaultDevice,
     std::shared_ptr<MacOSSessionStateCache> sessionStateCache,
-    std::shared_ptr<VolumeMemory> volumeMemory
+    std::shared_ptr<VolumeMemory> volumeMemory,
+    const MacOSCoreAudioApi &api
 )
-  : m_deviceId(deviceId),
-    m_outputChannelCount(macos::getOutputChannelCount(deviceId)),
+  : m_api(api),
+    m_deviceId(deviceId),
+    m_outputChannelCount(macos::getOutputChannelCount(m_api, deviceId)),
     m_sessionStateCache(std::move(sessionStateCache)),
     m_volumeMemory(std::move(volumeMemory))
 {
-    if (auto uid = macos::getStringProperty(m_deviceId, kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal))
+    if (auto uid = macos::getStringProperty(m_api, m_deviceId, kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal))
     {
         m_uid = *uid;
     }
@@ -90,7 +92,7 @@ MacOSAudioDevice::~MacOSAudioDevice()
 
     for (const auto &address : m_registeredListeners)
     {
-        (void)AudioObjectRemovePropertyListenerBlock(m_deviceId, &address, m_listenerQueue, m_propertyListenerBlock);
+        (void)m_api.AudioObjectRemovePropertyListenerBlock(m_deviceId, &address, m_listenerQueue, m_propertyListenerBlock);
     }
     m_registeredListeners.clear();
 
@@ -111,12 +113,12 @@ MacOSAudioDevice::~MacOSAudioDevice()
 void
 MacOSAudioDevice::registerListenerIfPresent(const AudioObjectPropertyAddress &address)
 {
-    if (!AudioObjectHasProperty(m_deviceId, &address))
+    if (!m_api.AudioObjectHasProperty(m_deviceId, &address))
     {
         return;
     }
 
-    const OSStatus status = AudioObjectAddPropertyListenerBlock(
+    const OSStatus status = m_api.AudioObjectAddPropertyListenerBlock(
         m_deviceId, &address, m_listenerQueue, m_propertyListenerBlock);
     if (status == noErr)
     {
@@ -192,7 +194,7 @@ MacOSAudioDevice::syncSessions(const std::set<AudioObjectID> &activeProcessObjec
     {
         createdSessions.emplace_back(
             procId,
-            std::make_shared<MacOSAudioSession>(procId, m_deviceId, m_uid, m_sessionStateCache, m_volumeMemory)
+            std::make_shared<MacOSAudioSession>(procId, m_deviceId, m_uid, m_sessionStateCache, m_volumeMemory, m_api)
         );
     }
 
@@ -261,7 +263,8 @@ MacOSAudioDevice::syncPeakOnlyTaps(const std::set<AudioObjectID> &activeTransien
             1.0f,
             false,
             nullptr,
-            /*bMonitorOnly=*/true
+            /*bMonitorOnly=*/true,
+            m_api
         );
         if (tap && tap->isActive())
         {
@@ -331,12 +334,12 @@ MacOSAudioDevice::peakSample()
 float
 MacOSAudioDevice::readVolume() const
 {
-    if (auto vol = macos::getPropertyData<Float32>(m_deviceId, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput))
+    if (auto vol = macos::getPropertyData<Float32>(m_api, m_deviceId, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput))
     {
         return std::clamp(static_cast<float>(*vol), 0.0f, 1.0f);
     }
 
-    if (auto vol = macos::getPropertyData<Float32>(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput))
+    if (auto vol = macos::getPropertyData<Float32>(m_api, m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput))
     {
         return std::clamp(static_cast<float>(*vol), 0.0f, 1.0f);
     }
@@ -346,7 +349,7 @@ MacOSAudioDevice::readVolume() const
     UInt32 count = 0;
     for (AudioObjectPropertyElement ch = 1; ch <= m_outputChannelCount; ++ch)
     {
-        if (auto vol = macos::getPropertyData<Float32>(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, ch))
+        if (auto vol = macos::getPropertyData<Float32>(m_api, m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, ch))
         {
             sum += static_cast<float>(*vol);
             ++count;
@@ -363,7 +366,7 @@ MacOSAudioDevice::readVolume() const
 bool
 MacOSAudioDevice::readMute() const
 {
-    if (auto muted = macos::getPropertyData<UInt32>(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput))
+    if (auto muted = macos::getPropertyData<UInt32>(m_api, m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput))
     {
         return *muted != 0;
     }
@@ -372,7 +375,7 @@ MacOSAudioDevice::readMute() const
     bool allMuted = true;
     for (AudioObjectPropertyElement ch = 1; ch <= m_outputChannelCount; ++ch)
     {
-        if (auto muted = macos::getPropertyData<UInt32>(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, ch))
+        if (auto muted = macos::getPropertyData<UInt32>(m_api, m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, ch))
         {
             anyPresent = true;
             if (*muted == 0)
@@ -387,7 +390,7 @@ MacOSAudioDevice::readMute() const
 AudioDevice::State
 MacOSAudioDevice::readState() const
 {
-    if (auto alive = macos::getPropertyData<UInt32>(m_deviceId, kAudioDevicePropertyDeviceIsAlive, kAudioObjectPropertyScopeGlobal))
+    if (auto alive = macos::getPropertyData<UInt32>(m_api, m_deviceId, kAudioDevicePropertyDeviceIsAlive, kAudioObjectPropertyScopeGlobal))
     {
         if (*alive == 0)
         {
@@ -395,7 +398,7 @@ MacOSAudioDevice::readState() const
         }
     }
 
-    if (auto connected = macos::getPropertyData<UInt32>(m_deviceId, kAudioDevicePropertyJackIsConnected, kAudioObjectPropertyScopeOutput))
+    if (auto connected = macos::getPropertyData<UInt32>(m_api, m_deviceId, kAudioDevicePropertyJackIsConnected, kAudioObjectPropertyScopeOutput))
     {
         if (*connected == 0)
         {
@@ -410,7 +413,7 @@ void
 MacOSAudioDevice::refreshName()
 {
     LOCK_GUARD(m_mutex);
-    if (auto name = macos::getStringProperty(m_deviceId, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal))
+    if (auto name = macos::getStringProperty(m_api, m_deviceId, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal))
     {
         m_bLoggedFallbackName.store(false, std::memory_order_relaxed);
         updateName(*name);
@@ -430,7 +433,7 @@ void
 MacOSAudioDevice::refreshIconPath()
 {
     LOCK_GUARD(m_mutex);
-    if (auto iconPath = macos::getUrlPathProperty(m_deviceId, kAudioDevicePropertyIcon, kAudioObjectPropertyScopeGlobal))
+    if (auto iconPath = macos::getUrlPathProperty(m_api, m_deviceId, kAudioDevicePropertyIcon, kAudioObjectPropertyScopeGlobal))
     {
         updateIconPath(*iconPath);
     }
@@ -469,22 +472,22 @@ MacOSAudioDevice::changeVolume(float volume)
     bool bFoundSettable = false;
     bool bApplied = false;
 
-    if (macos::isPropertySettable(m_deviceId, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput))
+    if (macos::isPropertySettable(m_api, m_deviceId, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput))
     {
         bFoundSettable = true;
         const OSStatus status = macos::setPropertyData(
-            m_deviceId, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput, clamped);
+            m_api, m_deviceId, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput, clamped);
         bApplied = (status == noErr);
         if (!bApplied)
         {
             logMessage(LogLevel::Warning, "MacOSAudioDevice", "Failed to set virtual main volume: OSStatus " + std::to_string(status));
         }
     }
-    else if (macos::isPropertySettable(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput))
+    else if (macos::isPropertySettable(m_api, m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput))
     {
         bFoundSettable = true;
         const OSStatus status = macos::setPropertyData(
-            m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, clamped);
+            m_api, m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, clamped);
         bApplied = (status == noErr);
         if (!bApplied)
         {
@@ -495,11 +498,11 @@ MacOSAudioDevice::changeVolume(float volume)
     {
         for (AudioObjectPropertyElement ch = 1; ch <= m_outputChannelCount; ++ch)
         {
-            if (macos::isPropertySettable(m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, ch))
+            if (macos::isPropertySettable(m_api, m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, ch))
             {
                 bFoundSettable = true;
                 const OSStatus status = macos::setPropertyData(
-                    m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, clamped, ch);
+                    m_api, m_deviceId, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, clamped, ch);
                 if (status == noErr)
                 {
                     bApplied = true;
@@ -532,11 +535,11 @@ MacOSAudioDevice::changeMute(bool bMuted)
     bool bFoundSettable = false;
     bool bApplied = false;
 
-    if (macos::isPropertySettable(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput))
+    if (macos::isPropertySettable(m_api, m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput))
     {
         bFoundSettable = true;
         const OSStatus status = macos::setPropertyData(
-            m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, muteVal);
+            m_api, m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, muteVal);
         bApplied = (status == noErr);
         if (!bApplied)
         {
@@ -547,11 +550,11 @@ MacOSAudioDevice::changeMute(bool bMuted)
     {
         for (AudioObjectPropertyElement ch = 1; ch <= m_outputChannelCount; ++ch)
         {
-            if (macos::isPropertySettable(m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, ch))
+            if (macos::isPropertySettable(m_api, m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, ch))
             {
                 bFoundSettable = true;
                 const OSStatus status = macos::setPropertyData(
-                    m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, muteVal, ch);
+                    m_api, m_deviceId, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, muteVal, ch);
                 if (status == noErr)
                 {
                     bApplied = true;

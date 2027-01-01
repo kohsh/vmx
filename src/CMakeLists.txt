@@ -67,6 +67,8 @@ add_library(vmx_core
        MacOSAudioDevice.h
        MacOSAudioSession.cpp
        MacOSAudioSession.h
+       MacOSCoreAudioApi.h
+       MacOSCoreAudioApi.mm
        MacOSCoreAudioUtils.h
        MacOSProcessTap.mm
        MacOSProcessTap.h
@@ -95,7 +97,7 @@ target_compile_features(vmx_core PUBLIC cxx_std_20) # required for jthread in Wi
 target_link_libraries(vmx_core PRIVATE $<$<PLATFORM_ID:Windows>:Version>)
 if (APPLE)
     set_target_properties(vmx_core PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
-    set_source_files_properties(MacOSProcessTap.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    set_source_files_properties(MacOSCoreAudioApi.mm MacOSProcessTap.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_link_libraries(vmx_core PRIVATE
         "-framework CoreAudio"
         "-framework AudioToolbox"

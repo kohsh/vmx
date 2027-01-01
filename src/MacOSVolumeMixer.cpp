@@ -32,15 +32,15 @@ constexpr AudioObjectPropertyAddress kTrackedProcessAddresses[] = {
     { kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
 };
 
-bool isProcessRunningOutput(AudioObjectID procId)
+bool isProcessRunningOutput(const MacOSCoreAudioApi &api, AudioObjectID procId)
 {
     if (auto runningOut = macos::getPropertyData<UInt32>(
-            procId, kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal))
+            api, procId, kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal))
     {
         return *runningOut != 0;
     }
     if (auto running = macos::getPropertyData<UInt32>(
-            procId, kAudioProcessPropertyIsRunning, kAudioObjectPropertyScopeGlobal))
+            api, procId, kAudioProcessPropertyIsRunning, kAudioObjectPropertyScopeGlobal))
     {
         return *running != 0;
     }
@@ -50,8 +50,9 @@ bool isProcessRunningOutput(AudioObjectID procId)
 } // namespace
 
 /* ==== MacOSVolumeMixer Class ============================================= */
-MacOSVolumeMixer::MacOSVolumeMixer(const VolumeMixerOptions &options)
-  : m_sessionStateCache(std::make_shared<MacOSSessionStateCache>()),
+MacOSVolumeMixer::MacOSVolumeMixer(const VolumeMixerOptions &options, const MacOSCoreAudioApi &api)
+  : m_api(api),
+    m_sessionStateCache(std::make_shared<MacOSSessionStateCache>()),
     m_pVolumeMemory(options.volumeMemoryFile.empty()
         ? nullptr
         : std::make_shared<VolumeMemory>(options.volumeMemoryFile)),
@@ -65,7 +66,7 @@ MacOSVolumeMixer::MacOSVolumeMixer(const VolumeMixerOptions &options)
         kAudioObjectPropertyScopeGlobal,
         kAudioObjectPropertyElementMain
     };
-    const OSStatus runLoopStatus = AudioObjectSetPropertyData(
+    const OSStatus runLoopStatus = m_api.AudioObjectSetPropertyData(
         kAudioObjectSystemObject,
         &runLoopAddress,
         0,
@@ -136,9 +137,9 @@ MacOSVolumeMixer::MacOSVolumeMixer(const VolumeMixerOptions &options)
 
     for (const auto &address : systemAddresses)
     {
-        if (AudioObjectHasProperty(kAudioObjectSystemObject, &address))
+        if (m_api.AudioObjectHasProperty(kAudioObjectSystemObject, &address))
         {
-            const OSStatus status = AudioObjectAddPropertyListenerBlock(
+            const OSStatus status = m_api.AudioObjectAddPropertyListenerBlock(
                 kAudioObjectSystemObject, &address, m_listenerQueue, m_systemListenerBlock);
             if (status == noErr)
             {
@@ -169,7 +170,7 @@ MacOSVolumeMixer::~MacOSVolumeMixer()
     // with in-flight HAL notification callbacks.
     for (const auto &address : m_registeredSystemListeners)
     {
-        (void)AudioObjectRemovePropertyListenerBlock(kAudioObjectSystemObject, &address, m_listenerQueue, m_systemListenerBlock);
+        (void)m_api.AudioObjectRemovePropertyListenerBlock(kAudioObjectSystemObject, &address, m_listenerQueue, m_systemListenerBlock);
     }
     m_registeredSystemListeners.clear();
 
@@ -183,7 +184,7 @@ MacOSVolumeMixer::~MacOSVolumeMixer()
     {
         for (const auto &address : kTrackedProcessAddresses)
         {
-            (void)AudioObjectRemovePropertyListenerBlock(procId, &address, m_listenerQueue, m_processListenerBlock);
+            (void)m_api.AudioObjectRemovePropertyListenerBlock(procId, &address, m_listenerQueue, m_processListenerBlock);
         }
     }
 
@@ -243,12 +244,14 @@ void
 MacOSVolumeMixer::refreshDevices()
 {
     const auto allDeviceIds = macos::getPropertyArray<AudioDeviceID>(
+        m_api,
         kAudioObjectSystemObject,
         kAudioHardwarePropertyDevices,
         kAudioObjectPropertyScopeGlobal
     );
 
     const AudioDeviceID defaultDeviceId = macos::getPropertyData<AudioDeviceID>(
+        m_api,
         kAudioObjectSystemObject,
         kAudioHardwarePropertyDefaultOutputDevice,
         kAudioObjectPropertyScopeGlobal
@@ -258,7 +261,7 @@ MacOSVolumeMixer::refreshDevices()
     for (AudioDeviceID deviceId : allDeviceIds)
     {
         // Skip our own private tap aggregate devices
-        if (auto uid = macos::getStringProperty(deviceId, kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal))
+        if (auto uid = macos::getStringProperty(m_api, deviceId, kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal))
         {
             if (uid->starts_with(MacOSProcessTap::kAggregateUidPrefix))
             {
@@ -266,7 +269,7 @@ MacOSVolumeMixer::refreshDevices()
             }
         }
 
-        if (macos::getOutputChannelCount(deviceId) > 0)
+        if (macos::getOutputChannelCount(m_api, deviceId) > 0)
         {
             currentOutputIds.insert(deviceId);
         }
@@ -342,7 +345,7 @@ MacOSVolumeMixer::refreshDevices()
     {
         createdDevices.emplace_back(
             deviceId,
-            std::make_shared<MacOSAudioDevice>(deviceId, deviceId == defaultDeviceId, m_sessionStateCache, m_pVolumeMemory)
+            std::make_shared<MacOSAudioDevice>(deviceId, deviceId == defaultDeviceId, m_sessionStateCache, m_pVolumeMemory, m_api)
         );
     }
 
@@ -370,6 +373,7 @@ void
 MacOSVolumeMixer::refreshDefaultDevice()
 {
     const AudioDeviceID defaultDeviceId = macos::getPropertyData<AudioDeviceID>(
+        m_api,
         kAudioObjectSystemObject,
         kAudioHardwarePropertyDefaultOutputDevice,
         kAudioObjectPropertyScopeGlobal
@@ -385,7 +389,7 @@ MacOSVolumeMixer::refreshDefaultDevice()
 void
 MacOSVolumeMixer::refreshProcesses()
 {
-    if (!macos::hasProperty(kAudioObjectSystemObject, kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal))
+    if (!macos::hasProperty(m_api, kAudioObjectSystemObject, kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal))
     {
         if (!m_bLoggedProcessListUnavailable.exchange(true, std::memory_order_relaxed))
         {
@@ -396,12 +400,14 @@ MacOSVolumeMixer::refreshProcesses()
     }
 
     const auto processObjectIds = macos::getPropertyArray<AudioObjectID>(
+        m_api,
         kAudioObjectSystemObject,
         kAudioHardwarePropertyProcessObjectList,
         kAudioObjectPropertyScopeGlobal
     );
 
     const std::optional<AudioDeviceID> defaultDeviceId = macos::getPropertyData<AudioDeviceID>(
+        m_api,
         kAudioObjectSystemObject,
         kAudioHardwarePropertyDefaultOutputDevice,
         kAudioObjectPropertyScopeGlobal
@@ -410,6 +416,7 @@ MacOSVolumeMixer::refreshProcesses()
     // Sound effects and alerts play on the "system output" device (Sound settings:
     // "Play sound effects through"), which is usually the default output device.
     std::optional<AudioDeviceID> systemOutputDeviceId = macos::getPropertyData<AudioDeviceID>(
+        m_api,
         kAudioObjectSystemObject,
         kAudioHardwarePropertyDefaultSystemOutputDevice,
         kAudioObjectPropertyScopeGlobal
@@ -436,7 +443,7 @@ MacOSVolumeMixer::refreshProcesses()
         // aggregate devices), otherwise we would create a feedback loop.
         pid_t procPid = 0;
         std::string executablePath;
-        if (auto pid = macos::getPropertyData<pid_t>(procId, kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal))
+        if (auto pid = macos::getPropertyData<pid_t>(m_api, procId, kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal))
         {
             if (*pid == selfPid)
             {
@@ -449,7 +456,7 @@ MacOSVolumeMixer::refreshProcesses()
         allTrackedProcesses.insert(procId);
 
         const std::string bundleId = macos::getStringProperty(
-            procId, kAudioProcessPropertyBundleID, kAudioObjectPropertyScopeGlobal).value_or("");
+            m_api, procId, kAudioProcessPropertyBundleID, kAudioObjectPropertyScopeGlobal).value_or("");
 
         std::string responsibleAppPath;
         if (isMacOSWebKitHelperProcess(executablePath, bundleId))
@@ -458,6 +465,7 @@ MacOSVolumeMixer::refreshProcesses()
         }
 
         const auto outputDevices = macos::getPropertyArray<AudioDeviceID>(
+            m_api,
             procId,
             kAudioProcessPropertyDevices,
             kAudioObjectPropertyScopeOutput
@@ -465,7 +473,7 @@ MacOSVolumeMixer::refreshProcesses()
 
         if (isMacOSTransientSystemProcess(executablePath, bundleId, responsibleAppPath))
         {
-            if (!outputDevices.empty() && isProcessRunningOutput(procId))
+            if (!outputDevices.empty() && isProcessRunningOutput(m_api, procId))
             {
                 auto &procDevices = transientActiveDevices[procId];
                 for (AudioDeviceID devId : outputDevices)
@@ -585,7 +593,7 @@ MacOSVolumeMixer::refreshProcesses()
     {
         for (const auto &address : kTrackedProcessAddresses)
         {
-            (void)AudioObjectRemovePropertyListenerBlock(procId, &address, m_listenerQueue, m_processListenerBlock);
+            (void)m_api.AudioObjectRemovePropertyListenerBlock(procId, &address, m_listenerQueue, m_processListenerBlock);
         }
     }
 
@@ -593,9 +601,9 @@ MacOSVolumeMixer::refreshProcesses()
     {
         for (const auto &address : kTrackedProcessAddresses)
         {
-            if (AudioObjectHasProperty(procId, &address))
+            if (m_api.AudioObjectHasProperty(procId, &address))
             {
-                const OSStatus status = AudioObjectAddPropertyListenerBlock(
+                const OSStatus status = m_api.AudioObjectAddPropertyListenerBlock(
                     procId, &address, m_listenerQueue, m_processListenerBlock);
                 if (status != noErr)
                 {

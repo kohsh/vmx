@@ -55,12 +55,14 @@ public: /* Methods */
      * @param bDefaultDevice    Whether this device is currently the system default output.
      * @param sessionStateCache Shared session volume/mute cache passed to child sessions.
      * @param volumeMemory      App volumes kept across runs, passed to child sessions (null when off).
+     * @param api               CoreAudio functions to call; must outlive this object.
      */
     MacOSAudioDevice(
         AudioDeviceID deviceId,
         bool bDefaultDevice,
         std::shared_ptr<MacOSSessionStateCache> sessionStateCache,
-        std::shared_ptr<VolumeMemory> volumeMemory = nullptr
+        std::shared_ptr<VolumeMemory> volumeMemory = nullptr,
+        const MacOSCoreAudioApi &api = MacOSCoreAudioApi::system()
     );
 
     /** @brief Returns the persistent CoreAudio device UID string (used as the public device ID). */
@@ -114,6 +116,7 @@ private: /* Methods */
     void onPropertyChanged(UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses);
 
 private: /* Members */
+    const MacOSCoreAudioApi &m_api;
     std::recursive_mutex m_mutex;
     std::atomic<bool> m_bDestroyed{false};
     std::atomic<bool> m_bLoggedFallbackName{false};

@@ -8,6 +8,7 @@
 
 /* ==== Application Includes =============================================== */
 #include "CoreAudioBufferList.h"
+#include "MacOSCoreAudioApi.h"
 #include "SessionStateCache.h"
 
 /* ==== Standard Library Includes ========================================== */
@@ -111,6 +112,7 @@ inline std::string cfStringToUtf8(CFStringRef cfStr)
 
 /** @brief Returns true if CoreAudio object @p objectId exposes the specified property address. */
 inline bool hasProperty(
+    const MacOSCoreAudioApi &api,
     AudioObjectID objectId,
     AudioObjectPropertySelector selector,
     AudioObjectPropertyScope scope,
@@ -118,11 +120,12 @@ inline bool hasProperty(
 )
 {
     const AudioObjectPropertyAddress address = { selector, scope, element };
-    return AudioObjectHasProperty(objectId, &address) != 0;
+    return api.AudioObjectHasProperty(objectId, &address) != 0;
 }
 
 /** @brief Returns true if the specified CoreAudio property exists and is writable. */
 inline bool isPropertySettable(
+    const MacOSCoreAudioApi &api,
     AudioObjectID objectId,
     AudioObjectPropertySelector selector,
     AudioObjectPropertyScope scope,
@@ -130,13 +133,13 @@ inline bool isPropertySettable(
 )
 {
     const AudioObjectPropertyAddress address = { selector, scope, element };
-    if (!AudioObjectHasProperty(objectId, &address))
+    if (!api.AudioObjectHasProperty(objectId, &address))
     {
         return false;
     }
 
     Boolean settable = false;
-    if (AudioObjectIsPropertySettable(objectId, &address, &settable) != noErr)
+    if (api.AudioObjectIsPropertySettable(objectId, &address, &settable) != noErr)
     {
         return false;
     }
@@ -146,6 +149,7 @@ inline bool isPropertySettable(
 /** @brief Reads a fixed-size scalar or struct property from a CoreAudio object. */
 template <typename T>
 std::optional<T> getPropertyData(
+    const MacOSCoreAudioApi &api,
     AudioObjectID objectId,
     AudioObjectPropertySelector selector,
     AudioObjectPropertyScope scope,
@@ -153,14 +157,14 @@ std::optional<T> getPropertyData(
 )
 {
     const AudioObjectPropertyAddress address = { selector, scope, element };
-    if (!AudioObjectHasProperty(objectId, &address))
+    if (!api.AudioObjectHasProperty(objectId, &address))
     {
         return std::nullopt;
     }
 
     T value{};
     UInt32 dataSize = sizeof(T);
-    if (AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, &value) != noErr ||
+    if (api.AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, &value) != noErr ||
         dataSize < sizeof(T))
     {
         return std::nullopt;
@@ -171,6 +175,7 @@ std::optional<T> getPropertyData(
 /** @brief Writes a fixed-size property value to a CoreAudio object, returning its `OSStatus`. */
 template <typename T>
 OSStatus setPropertyData(
+    const MacOSCoreAudioApi &api,
     AudioObjectID objectId,
     AudioObjectPropertySelector selector,
     AudioObjectPropertyScope scope,
@@ -179,12 +184,13 @@ OSStatus setPropertyData(
 )
 {
     const AudioObjectPropertyAddress address = { selector, scope, element };
-    return AudioObjectSetPropertyData(objectId, &address, 0, nullptr, sizeof(T), &value);
+    return api.AudioObjectSetPropertyData(objectId, &address, 0, nullptr, sizeof(T), &value);
 }
 
 /** @brief Reads a variable-length array property from a CoreAudio object (empty on failure). */
 template <typename T>
 std::vector<T> getPropertyArray(
+    const MacOSCoreAudioApi &api,
     AudioObjectID objectId,
     AudioObjectPropertySelector selector,
     AudioObjectPropertyScope scope,
@@ -192,13 +198,13 @@ std::vector<T> getPropertyArray(
 )
 {
     const AudioObjectPropertyAddress address = { selector, scope, element };
-    if (!AudioObjectHasProperty(objectId, &address))
+    if (!api.AudioObjectHasProperty(objectId, &address))
     {
         return {};
     }
 
     UInt32 dataSize = 0;
-    if (AudioObjectGetPropertyDataSize(objectId, &address, 0, nullptr, &dataSize) != noErr || dataSize == 0)
+    if (api.AudioObjectGetPropertyDataSize(objectId, &address, 0, nullptr, &dataSize) != noErr || dataSize == 0)
     {
         return {};
     }
@@ -210,7 +216,7 @@ std::vector<T> getPropertyArray(
     }
     UInt32 ioSize = static_cast<UInt32>(items.size() * sizeof(T));
     const UInt32 capacity = ioSize;
-    if (AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &ioSize, items.data()) != noErr)
+    if (api.AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &ioSize, items.data()) != noErr)
     {
         return {};
     }
@@ -220,6 +226,7 @@ std::vector<T> getPropertyArray(
 
 /** @brief Reads a `CFStringRef` property from a CoreAudio object and converts it to UTF-8. */
 inline std::optional<std::string> getStringProperty(
+    const MacOSCoreAudioApi &api,
     AudioObjectID objectId,
     AudioObjectPropertySelector selector,
     AudioObjectPropertyScope scope,
@@ -227,14 +234,14 @@ inline std::optional<std::string> getStringProperty(
 )
 {
     const AudioObjectPropertyAddress address = { selector, scope, element };
-    if (!AudioObjectHasProperty(objectId, &address))
+    if (!api.AudioObjectHasProperty(objectId, &address))
     {
         return std::nullopt;
     }
 
     ScopedCFRef<CFStringRef> cfStr;
     UInt32 dataSize = sizeof(CFStringRef);
-    if (AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, cfStr.outPtr()) != noErr ||
+    if (api.AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, cfStr.outPtr()) != noErr ||
         dataSize < sizeof(CFStringRef))
     {
         return std::nullopt;
@@ -248,6 +255,7 @@ inline std::optional<std::string> getStringProperty(
 
 /** @brief Reads a `CFURLRef` property from a CoreAudio object and returns its POSIX filesystem path. */
 inline std::optional<std::string> getUrlPathProperty(
+    const MacOSCoreAudioApi &api,
     AudioObjectID objectId,
     AudioObjectPropertySelector selector,
     AudioObjectPropertyScope scope,
@@ -255,14 +263,14 @@ inline std::optional<std::string> getUrlPathProperty(
 )
 {
     const AudioObjectPropertyAddress address = { selector, scope, element };
-    if (!AudioObjectHasProperty(objectId, &address))
+    if (!api.AudioObjectHasProperty(objectId, &address))
     {
         return std::nullopt;
     }
 
     ScopedCFRef<CFURLRef> cfUrl;
     UInt32 dataSize = sizeof(CFURLRef);
-    if (AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, cfUrl.outPtr()) != noErr ||
+    if (api.AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, cfUrl.outPtr()) != noErr ||
         dataSize < sizeof(CFURLRef))
     {
         return std::nullopt;
@@ -282,6 +290,7 @@ inline std::optional<std::string> getUrlPathProperty(
 
 /** @brief Reads and validates the `kAudioDevicePropertyStreamConfiguration` buffer list for @p scope. */
 inline std::optional<detail::AudioBufferListSummary> getStreamConfiguration(
+    const MacOSCoreAudioApi &api,
     AudioDeviceID deviceId,
     AudioObjectPropertyScope scope
 )
@@ -295,20 +304,20 @@ inline std::optional<detail::AudioBufferListSummary> getStreamConfiguration(
         scope,
         kAudioObjectPropertyElementMain
     };
-    if (!AudioObjectHasProperty(deviceId, &address))
+    if (!api.AudioObjectHasProperty(deviceId, &address))
     {
         return std::nullopt;
     }
 
     UInt32 dataSize = 0;
-    if (AudioObjectGetPropertyDataSize(deviceId, &address, 0, nullptr, &dataSize) != noErr || dataSize == 0)
+    if (api.AudioObjectGetPropertyDataSize(deviceId, &address, 0, nullptr, &dataSize) != noErr || dataSize == 0)
     {
         return std::nullopt;
     }
 
     std::vector<UInt8> buffer(dataSize);
     UInt32 ioSize = dataSize;
-    if (AudioObjectGetPropertyData(deviceId, &address, 0, nullptr, &ioSize, buffer.data()) != noErr)
+    if (api.AudioObjectGetPropertyData(deviceId, &address, 0, nullptr, &ioSize, buffer.data()) != noErr)
     {
         return std::nullopt;
     }
@@ -324,16 +333,16 @@ inline std::optional<detail::AudioBufferListSummary> getStreamConfiguration(
 }
 
 /** @brief Returns the total number of output channels reported by `kAudioDevicePropertyStreamConfiguration`. */
-inline UInt32 getOutputChannelCount(AudioDeviceID deviceId)
+inline UInt32 getOutputChannelCount(const MacOSCoreAudioApi &api, AudioDeviceID deviceId)
 {
-    const auto summary = getStreamConfiguration(deviceId, kAudioObjectPropertyScopeOutput);
+    const auto summary = getStreamConfiguration(api, deviceId, kAudioObjectPropertyScopeOutput);
     return summary ? summary->totalChannels : 0;
 }
 
 /** @brief Returns the number of input buffers reported by `kAudioDevicePropertyStreamConfiguration`. */
-inline UInt32 getInputBufferCount(AudioDeviceID deviceId)
+inline UInt32 getInputBufferCount(const MacOSCoreAudioApi &api, AudioDeviceID deviceId)
 {
-    const auto summary = getStreamConfiguration(deviceId, kAudioObjectPropertyScopeInput);
+    const auto summary = getStreamConfiguration(api, deviceId, kAudioObjectPropertyScopeInput);
     return summary ? summary->bufferCount : 0;
 }
 

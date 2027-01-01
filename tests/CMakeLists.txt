@@ -27,6 +27,7 @@ add_executable(vmx_tests
     $<$<PLATFORM_ID:Windows>:WindowsAudioDeviceTest.cpp>
     $<$<PLATFORM_ID:Windows>:WindowsVolumeMixerTest.cpp>
     $<$<PLATFORM_ID:Windows>:WindowsNotificationClientTest.cpp>
+    $<$<PLATFORM_ID:Darwin>:MacOSCoreAudioApiTest.cpp>
     AudioDspTest.cpp
     AudioBufferViewTest.cpp
     CoreAudioBufferListTest.cpp
