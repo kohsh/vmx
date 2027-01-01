@@ -390,6 +390,7 @@ when it changes the coverage workflow or its helper, and then publishes nothing.
   source pages have syntax highlighting, covered lines in green and missed ones in red. The title
   names the platforms and the commit; a platform whose tests fail still adds its coverage, and the
   run fails. The `coverage-html` artifact (the HTML, `coverage.xml` and `summary.json`) is kept 90 days.
+- Branch coverage counts decisions in the source: it comes from GCC on Linux, without the exception paths GCC adds to calls (gcovr `--exclude-throw-branches`) or the branches it proves unreachable. Apple's gcov doesn't mark exception paths, so macOS, like Windows, adds lines only.
 - The job summary also compares `summary.json` against the previous `main` run (via
   `.github/scripts/coverage_report.py compare`), showing the change in line, function and branch
   totals, any file whose line coverage fell by more than 2 points, and the ten files with the most

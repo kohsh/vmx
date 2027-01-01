@@ -41,9 +41,14 @@ jobs:
           - platform: linux
             os: ubuntu-latest
             gcov: gcov
+            # GCC marks the exception paths it adds to calls: leave them out.
+            branches: --exclude-throw-branches --exclude-unreachable-branches
           - platform: macos
             os: macos-latest
             gcov: xcrun llvm-cov gcov
+            # Apple's gcov doesn't mark them, and they are half of its branches: lines only,
+            # as on Windows. The branch figures are Linux's.
+            branches: --exclude-branches-by-pattern '.*'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -82,6 +87,7 @@ jobs:
         run: >
           python -m gcovr --root . $(printf -- '--filter %s ' $COVERAGE_INCLUDE)
           --gcov-executable "${{ matrix.gcov }}"
+          ${{ matrix.branches }}
           --gcov-ignore-parse-errors suspicious_hits.warn_once_per_file
           --json "coverage-${{ matrix.platform }}.json" --txt-summary
           build/coverage
