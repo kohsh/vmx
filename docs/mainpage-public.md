@@ -28,6 +28,10 @@ monitoring and controlling master and per-application audio sessions, and sampli
     <span class="vmx-nav-card-title">Testing Boundaries &amp; CI</span>
     <span class="vmx-nav-card-desc">Unit test boundaries, ASan/UBSan/TSan presets, packaging smoke test, and GitHub Actions workflows.</span>
   </a>
+  <a class="vmx-nav-card" href="coverage/index.html">
+    <span class="vmx-nav-card-title">Code Coverage &rarr;</span>
+    <span class="vmx-nav-card-desc">Which lines the tests run, merged from Linux, macOS and Windows; measured weekly, with browsable, highlighted source.</span>
+  </a>
   <a class="vmx-nav-card" href="internal/index.html">
     <span class="vmx-nav-card-title">Internal Implementation Docs &rarr;</span>
     <span class="vmx-nav-card-desc">Contributor deep dives covering core infrastructure, DSP, macOS CoreAudio, Windows WASAPI, and Linux libpulse internals.</span>
@@ -196,4 +200,5 @@ target_link_libraries(your_target PRIVATE vmx::core)
 ## Related Pages
 
 - @ref testing_and_ci — Test boundaries, sanitizer presets, packaging smoke tests, and CI workflows
+- [Code Coverage](https://kohsh.github.io/vmx/coverage/) — Which lines the tests run on Linux, macOS and Windows, measured weekly
 - [Internal Implementation Documentation](internal/index.html) — Core architecture, macOS CoreAudio/ProcessTap, and Windows WASAPI/COM deep dives

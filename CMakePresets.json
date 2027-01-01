@@ -57,6 +57,22 @@
       }
     },
     {
+      "name": "coverage",
+      "displayName": "Line coverage (GCC or Clang; Tests)",
+      "description": "The host tests' line coverage, read by gcovr: the weekly Coverage workflow's Linux and macOS builds. Windows measures dev with OpenCppCoverage.",
+      "binaryDir": "${sourceDir}/build/coverage",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "VMX_BUILD_EXAMPLES": "OFF",
+        "VMX_BUILD_TESTS": "ON",
+        "VMX_INSTALL": "OFF",
+        "CMAKE_CXX_FLAGS": "--coverage -O0 -g",
+        "CMAKE_OBJCXX_FLAGS": "--coverage -O0 -g",
+        "CMAKE_EXE_LINKER_FLAGS": "--coverage",
+        "CMAKE_SHARED_LINKER_FLAGS": "--coverage"
+      }
+    },
+    {
       "name": "fuzz",
       "displayName": "libFuzzer + ASan + UBSan",
       "binaryDir": "${sourceDir}/build/fuzz",
@@ -90,6 +106,10 @@
     {
       "name": "tsan",
       "configurePreset": "tsan"
+    },
+    {
+      "name": "coverage",
+      "configurePreset": "coverage"
     },
     {
       "name": "fuzz",
@@ -131,6 +151,16 @@
     {
       "name": "tsan",
       "configurePreset": "tsan",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 0
+      }
+    },
+    {
+      "name": "coverage",
+      "configurePreset": "coverage",
       "output": {
         "outputOnFailure": true
       },
