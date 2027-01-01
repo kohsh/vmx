@@ -142,6 +142,16 @@ All GoogleTest suites are compiled with warnings treated as errors (`-Wall -Wext
 -Werror -Wshadow` on GCC/Clang, `/W4 /WX` on MSVC), labeled `unit`, and enforced with a 15-second
 per-test timeout. The downstream install test is labeled `packaging` with a 120-second timeout.
 
+On Windows, `tests/WindowsFakeAudio.h` and `tests/WindowsFakeAudio.cpp` provide in-memory COM fakes
+implementing `IMMDeviceEnumerator`, `IMMDeviceCollection`, `IMMDevice`/`IMMEndpoint`,
+`IPropertyStore`, `IAudioEndpointVolume`, `IAudioMeterInformation`, `IAudioSessionManager2`,
+`IAudioSessionEnumerator`, `IAudioSessionControl`/`IAudioSessionControl2`, and
+`ISimpleAudioVolume`—complete with tracked COM reference counting, callback registration so tests
+can fire WASAPI notifications directly, and per-method `HRESULT` fault injection. Passing a fake
+`IMMDeviceEnumerator` into `WindowsVolumeMixer(IMMDeviceEnumerator*)` (and fake devices/sessions
+directly into `WindowsAudioDevice` and `WindowsAudioSession`) drives the real Windows backend
+deterministically without audio hardware.
+
 | Test Suite | File | Production Component(s) Backed | Key Invariants Verified |
 | :--- | :--- | :--- | :--- |
 | **AudioSession** | `tests/AudioSessionTest.cpp` | `AudioSession`, `ObserverUtils` | Synchronous getters, `bNotifyNow` snapshot ordering before subsequent deltas, duplicate observer deduplication, `removeObserver`, exception isolation across sibling observers, `1e-4f` float epsilon jitter suppression with exact `0.0f`/`1.0f` boundary preservation, non-finite level rejection, volume `[0.0, 1.0]` clamping, preserving finite peaks above `1.0`, `ControlCapability` transitions (`PendingAuthorization` &rarr; `Full`) |
@@ -164,6 +174,9 @@ per-test timeout. The downstream install test is labeled `packaging` with a 120-
 | **MockVolumeMixer** | `tests/MockVolumeMixerTest.cpp` | `vmx::mock::MockVolumeMixer` (private `MockAudioDevice`, `MockAudioSession`) | Two devices and two sessions with their names, defaults and volumes; volume and mute changes apply; peaks animate only while an observer asks for a rate |
 | **FakeVolumeMixer** | `tests/FakeVolumeMixerTest.cpp` | `vmx::mock::FakeVolumeMixer`, `FakeAudioDevice`, `FakeAudioSession` | Building devices and sessions, `emit*()` reaching observers, refusing changes with `setFailBackend(true)`, recording the sampling period observers' rates call for, emitted peaks reaching mixer observers |
 | **VersionResource** | `tests/VersionResourceTest.cpp` | `VersionResource.h` (backing `WindowsAudioSession`) | Language order, empty and unlisted descriptions, every truncation, unterminated text, and (on Windows) agreement with `VerQueryValueW()` on the system programs |
+| **WindowsAudioSession** | `tests/WindowsAudioSessionTest.cpp` (Windows only) | `WindowsAudioSession`, `CAudioSessionEvents`, `WindowsUtils.h` | Initial COM property reads, System Sounds and process-name fallback chain (current process path, PE `FileDescription`, invalid PID fallback), volume/mute clamping and COM error handling, `CoInitializer` STA tolerance, `IAudioSessionEvents` updates, constructor `HRESULT` failure matrix, COM refcount restoration |
+| **WindowsAudioDevice** | `tests/WindowsAudioDeviceTest.cpp` (Windows only) | `WindowsAudioDevice`, `CAudioSessionLifetimeObserver`, `CAudioSessionNotification`, `CAudioEndpointVolumeCallback` | Initial endpoint properties and sessions, all `DEVICE_STATE_*` mappings, volume/mute control and failure logging, `IAudioEndpointVolumeCallback` and `IAudioSessionNotification` callbacks, two-phase dormant deferred session teardown and sweeping, constructor `HRESULT` failure matrix, COM refcount restoration |
+| **WindowsVolumeMixer** | `tests/WindowsVolumeMixerTest.cpp` (Windows only) | `WindowsVolumeMixer`, `CMMNotificationClient` | Active-render-only enumeration and headless `E_NOTFOUND` default handling, hot-plug filtering (capture/inactive/duplicate/error), state-change-before-removal ordering, default-device role/flow filtering, `PKEY_Device_DeviceDesc` rename handling, end-to-end peak polling and session error throttling, constructor `HRESULT` failure matrix, COM refcount restoration |
 | **WindowsNotificationClient** | `tests/WindowsNotificationClientTest.cpp` (Windows only) | `CMMNotificationClient`, `WindowsVolumeMixer` | Every `IMMNotificationClient` callback returns at once while the mixer's lock is held, and its queued event runs afterwards; skipped where the audio service is missing |
 | **TextEncoding** | `tests/TextEncodingTest.cpp` | `win::utf8Encode()`, `macos::cfStringToUtf8()` | Valid UTF-8 for any UTF-16, unpaired surrogates included |
 | **Fuzz Corpus Replay** | `tests/fuzz/vf*.cpp` + `tests/fuzz/corpus/` | All 13 cross-platform core & extracted units (`vf01_audio_dsp` .. `vf13_buffer_list`) | Replays committed seed corpora without libFuzzer (`fuzz-corpus` CTest label) on all OSes and under `asan` / `tsan`, checking independent oracle properties (DSP invariants, file/store LRU models, slow history model for `ProcessDeviceTracker`, policy invariants, observer stories, `PeakRouter`, `SessionStateCache`, `PeakRate`, `Log` thread-safety, buffer bounds) |
