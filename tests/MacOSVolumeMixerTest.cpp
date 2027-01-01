@@ -33,6 +33,7 @@ using vmx::MacOSVolumeMixer;
 using vmx::PeakRate;
 using vmx::VolumeMixerOptions;
 using vmx::test::FakeCoreAudio;
+using vmx::test::LogCounter;
 using vmx::test::MockDeviceObserver;
 using vmx::test::MockMixerObserver;
 using vmx::test::flushDispatcher;
@@ -417,6 +418,54 @@ TEST(MacOSVolumeMixerTest, PeakThreadDeliversPeaksToObserverAndVolumeMemoryRepor
     EXPECT_EQ(fake.liveTapCount(), 0u);
     EXPECT_EQ(fake.liveAggregateCount(), 0u);
     EXPECT_EQ(fake.liveIOProcCount(), 0u);
+}
+
+TEST(MacOSVolumeMixerTest, WhatIsMissingIsLoggedOnce)
+{
+    const auto fireDevices = [](FakeCoreAudio &fake) {
+        fake.fire(kAudioObjectSystemObject, kAudioHardwarePropertyDevices);
+    };
+    {
+        FakeCoreAudio fake;
+        fake.setSystemDevices({});
+        const LogCounter log("No active CoreAudio output devices found");
+        auto mixer = std::make_shared<MacOSVolumeMixer>(VolumeMixerOptions{}, fake.api());
+        fireDevices(fake);
+        EXPECT_EQ(log.count(), 1);
+    }
+    {
+        FakeCoreAudio fake;
+        fake.addOutputDevice(kDev1, "uid-1", "Speakers", 2);
+        fake.setSystemDevices({ kDev1 });
+        const LogCounter log("No default CoreAudio output device");
+        auto mixer = std::make_shared<MacOSVolumeMixer>(VolumeMixerOptions{}, fake.api());
+        fireDevices(fake);
+        EXPECT_EQ(log.count(), 1);
+    }
+    {
+        FakeCoreAudio fake;
+        fake.addOutputDevice(kDev1, "uid-1", "Speakers", 2);
+        fake.setSystemDevices({ kDev1 });
+        fake.setDefaultOutputDevice(kDev1);
+        const LogCounter log("process object list property is unavailable");
+        auto mixer = std::make_shared<MacOSVolumeMixer>(VolumeMixerOptions{}, fake.api());
+        fake.fire(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice);
+        EXPECT_EQ(log.count(), 1);
+    }
+}
+
+TEST(MacOSVolumeMixerTest, ATransientProcessOnAnUnlistedDeviceGetsNoTap)
+{
+    FakeCoreAudio fake;
+    fake.addOutputDevice(kDev1, "uid-1", "Speakers", 2);
+    fake.setSystemDevices({ kDev1 });
+    fake.setDefaultOutputDevice(kDev1);
+    fake.addProcess(200, 1003001, "com.apple.PowerChime", { kDev2 }, 1);
+    fake.setProcessList({ 200 });
+
+    auto mixer = std::make_shared<MacOSVolumeMixer>(VolumeMixerOptions{}, fake.api());
+    EXPECT_TRUE(mixer->getDevices().at("uid-1").lock()->getSessions().empty());
+    EXPECT_EQ(fake.liveTapCount(), 0u);
 }
 
 } // namespace

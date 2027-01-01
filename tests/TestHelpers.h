@@ -1,6 +1,7 @@
 #pragma once
 
 /* ==== VMX Includes ======================================================= */
+#include <vmx/Log.h>
 #include <vmx/VolumeMixer.h>
 #include "NotificationDispatcher.h"
 
@@ -42,6 +43,30 @@ inline void flushDispatcher()
     std::unique_lock<std::mutex> lock(state->mutex);
     ASSERT_TRUE(state->cv.wait_for(lock, std::chrono::seconds(2), [&]() { return state->done; }));
 }
+
+/** @brief Counts the log messages that contain a text, while it lives. */
+class LogCounter
+{
+public:
+    explicit LogCounter(std::string text)
+    {
+        setLogHandler([this, text = std::move(text)](LogLevel, const std::string &, const std::string &message)
+        {
+            if (message.find(text) != std::string::npos)
+            {
+                ++m_count;
+            }
+        });
+    }
+    ~LogCounter() { setLogHandler(nullptr); }
+    LogCounter(const LogCounter &) = delete;
+    LogCounter &operator=(const LogCounter &) = delete;
+
+    int count() const { return m_count.load(); }
+
+private:
+    std::atomic<int> m_count{0};
+};
 
 class FakeAudioSession : public AudioSession
 {
