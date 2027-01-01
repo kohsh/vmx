@@ -4,6 +4,7 @@
 #include "WindowsFakeAudio.h"
 
 /* ==== Standard Library Includes ========================================== */
+#include <limits>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -462,5 +463,26 @@ TEST(WindowsAudioSessionTest, ConstructorThrowsAndReleasesComObjectsOnEveryHresu
         EXPECT_TRUE(fakeControl->allRefCountsAtBaseline());
         // A constructor that throws never runs the destructor: it must unregister itself.
         EXPECT_TRUE(fakeControl->allCallbacksUnregistered());
+    }
+}
+
+/* ==== Non-Finite Volumes ================================================== */
+
+TEST(WindowsAudioSessionTest, ChangeVolumeIgnoresValuesThatAreNotFinite)
+{
+    auto fakeControl = makeFake<FakeAudioSessionControl>(L"sess-nan", L"App");
+    {
+        WindowsAudioSession session(fakeControl.get());
+        ASSERT_TRUE(session.changeVolume(0.5f));
+
+        for (float volume : { std::numeric_limits<float>::quiet_NaN(),
+                              std::numeric_limits<float>::infinity(),
+                              -std::numeric_limits<float>::infinity() })
+        {
+            SCOPED_TRACE(volume);
+            EXPECT_FALSE(session.changeVolume(volume));
+            EXPECT_FLOAT_EQ(fakeControl->simpleVolume()->volume(), 0.5f);
+            EXPECT_FLOAT_EQ(session.getVolume(), 0.5f);
+        }
     }
 }
