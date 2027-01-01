@@ -39,11 +39,11 @@ digraph TestBoundaries {
         fontsize=11;
 
         t_base   [label="AudioSessionTest / AudioDeviceTest /\nVolumeMixerTest / PeakRateTest /\nMockVolumeMixerTest / FakeVolumeMixerTest /\nConcurrencyStressTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
-        t_infra  [label="NotificationDispatcherTest\nPeriodicWorkThreadTest\nLogTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
+        t_infra  [label="NotificationDispatcherTest\nPeriodicWorkThreadTest\nSerialWorkerTest\nLogTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
         t_algos  [label="AudioDspTest / AudioBufferViewTest /\nCoreAudioBufferListTest / ProcessDeviceTrackerTest\nPulseBackendLogicTest / SessionStateCacheTest / VolumeMemoryTest\nSystemSoundsTest / MacOSProcessPolicyTest", fillcolor="#fef3c7", color="#b45309", fontcolor="#451a03"];
 
         p_base   [label="Production Base Classes, Peak Routing & vmx::mock\nVolumeMixer / AudioDevice / AudioSession / PeakRate\nPeakRouter / PeakSink / ObserverUtils / Mock* & Fake*", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
-        p_infra  [label="Production Core Runtime\nNotificationDispatcher (FIFO singleton)\nPeriodicWorkThread (0ms / steady_clock)\nLog (lock-free fast path)", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+        p_infra  [label="Production Core Runtime\nNotificationDispatcher (FIFO singleton)\nPeriodicWorkThread (0ms / steady_clock)\nSerialWorker (private FIFO)\nLog (lock-free fast path)", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
         p_algos  [label="Extracted Backend Logic (Humble Objects)\nAudioDsp / AudioBufferView / CoreAudioBufferList\nProcessDeviceTracker / SessionStateCache\nAppVolumeStore & VolumeMemory\nSystemSounds / MacOSProcessPolicy\nPulseObjectTracker / PulseStreamPolicy / PulseMeterBuffer", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
 
         t_base -> p_base [label="verifies"];
@@ -151,6 +151,7 @@ per-test timeout. The downstream install test is labeled `packaging` with a 120-
 | **VolumeMixer** | `tests/VolumeMixerTest.cpp` | `VolumeMixer`, `ObserverUtils` | Initial device snapshots on `addObserver(..., true)`, exception isolation during initial device snapshots, device arrival/removal notifications, `removeObserver` cutoff |
 | **NotificationDispatcher** | `tests/NotificationDispatcherTest.cpp` | `NotificationDispatcher` | Strict FIFO execution order, exception recovery without stalling the worker thread, shared `acquire()` singleton identity while alive |
 | **PeriodicWorkThread** | `tests/PeriodicWorkThreadTest.cpp` | `PeriodicWorkThread` | `0ms` paused condition-variable idle state, dynamic period updates (resume and re-pause), clean `stop()` preventing subsequent invocations |
+| **SerialWorker** | `tests/SerialWorkerTest.cpp` | `SerialWorker` (backing `WindowsVolumeMixer`'s endpoint events) | FIFO order on its own thread, `enqueue()` returning before the task runs, exception recovery, the thread scope wrapping the loop, `stop()` waiting for the running task and dropping the rest |
 | **AudioDsp** | `tests/AudioDspTest.cpp` | `AudioDsp` (backing `MacOSProcessTap` RT IOProc) | `stepGain()` linear ramping & exact target snapping, `measurePeak()` across planar and interleaved buffers, mono-to-stereo upmix, smooth ramp to mute, interleaved &harr; planar layout conversions |
 | **AudioBufferView** | `tests/AudioBufferViewTest.cpp` | `AudioBufferView` (backing `MacOSProcessTap` RT IOProc) | Bounds-checked planar & interleaved `AudioBufferView` construction, `kMaxChannels` clamping, buffer offset handling, zero-channel and partial-frame safety |
 | **CoreAudioBufferList** | `tests/CoreAudioBufferListTest.cpp` | `CoreAudioBufferList` (backing `MacOSCoreAudioUtils` / `MacOSProcessTap`) | Bounds checking `mNumberBuffers` against returned byte size before reading buffer headers, overflow-safe channel summation, property array capacity clamping |

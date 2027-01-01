@@ -20,6 +20,7 @@ add_executable(vmx_tests
     AudioDeviceTest.cpp
     VolumeMixerTest.cpp
     PeriodicWorkThreadTest.cpp
+    SerialWorkerTest.cpp
     AudioDspTest.cpp
     AudioBufferViewTest.cpp
     CoreAudioBufferListTest.cpp
