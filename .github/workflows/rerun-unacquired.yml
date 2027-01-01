@@ -8,7 +8,7 @@ name: Rerun Unacquired Jobs
 # four times. workflow_run always runs this file from main.
 on:
   workflow_run:
-    workflows: [ "CI" ]
+    workflows: [ "CI", "Coverage" ]
     types: [ completed ]
 
 permissions:
