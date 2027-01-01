@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 /* ==== Standard Library Includes ========================================== */
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -157,6 +158,26 @@ TEST(MacOSAudioDeviceTest, VolumeThreeTiersReadWriteUnsettableAndFailing)
         EXPECT_FLOAT_EQ(device->getVolume(), 1.0f);
         EXPECT_FALSE(device->changeVolume(0.5f));
         EXPECT_FLOAT_EQ(device->getVolume(), 1.0f);
+    }
+}
+
+TEST(MacOSAudioDeviceTest, IgnoresNonFiniteVolume)
+{
+    FakeCoreAudio fake;
+    fake.addOutputDevice(kDevId, "uid-1", "Speakers", 2);
+    fake.setProperty<Float32>(kDevId, kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+        kAudioObjectPropertyScopeOutput, 0.35f);
+    auto device = std::make_shared<MacOSAudioDevice>(kDevId, false, nullptr, nullptr, fake.api());
+
+    constexpr float kInfinity = std::numeric_limits<float>::infinity();
+    for (const float volume : { std::numeric_limits<float>::quiet_NaN(), kInfinity, -kInfinity })
+    {
+        EXPECT_FALSE(device->changeVolume(volume)) << volume;
+        EXPECT_FLOAT_EQ(device->getVolume(), 0.35f) << volume;
+        const auto written = vmx::macos::getPropertyData<Float32>(fake.api(), kDevId,
+            kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput);
+        ASSERT_TRUE(written.has_value());
+        EXPECT_FLOAT_EQ(*written, 0.35f) << volume;
     }
 }
 
