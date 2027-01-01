@@ -376,6 +376,11 @@ when it changes the coverage workflow or its helper, and then publishes nothing.
   source pages have syntax highlighting, covered lines in green and missed ones in red. The title
   names the platforms and the commit; a platform whose tests fail still adds its coverage, and the
   run fails. The `coverage-html` artifact (the HTML, `coverage.xml` and `summary.json`) is kept 90 days.
+- The job summary also compares `summary.json` against the previous `main` run (via
+  `.github/scripts/coverage_report.py compare`), showing the change in line, function and branch
+  totals, any file whose line coverage fell by more than 2 points, and the ten files with the most
+  missed lines (on a first run with no previous artifact, only the top-ten list). A drop of more
+  than 1 point in total line coverage emits a workflow warning without failing the run.
 - A run on `main` then deploys the docs: `docs.yml` copies the newest report to `coverage/` on every
   deploy (a placeholder page before the first one).
 
