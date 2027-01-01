@@ -67,7 +67,7 @@ digraph InternalOverview {
 
     mock [label="Mock & Fake Mixers\ninclude/vmx/mock/ + src/mock/\nMockVolumeMixer\nFakeVolumeMixer / Device / Session", fillcolor="#eef6ff", color="#0b5cad", fontcolor="#0f2942"];
 
-    core [label="Shared Core (src/)\nNotificationDispatcher / PeakRouter\nObserverUtils / PeriodicWorkThread\nAudioDsp / ProcessDeviceTracker\nSessionStateCache / VolumeMemory\nSystemSounds / MacOSProcessPolicy", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
+    core [label="Shared Core (src/)\nNotificationDispatcher / PeakRouter\nObserverUtils / PeriodicWorkThread\nSerialWorker / AudioDsp / ProcessDeviceTracker\nSessionStateCache / VolumeMemory\nSystemSounds / MacOSProcessPolicy", fillcolor="#f3e8ff", color="#6d28d9", fontcolor="#2e1065"];
 
     mac [label="macOS Backend\nsrc/MacOS*\nCoreAudio HAL + GCD\nProcess Tap + Peak-Only Taps\nReal-Time IOProc + TCC", fillcolor="#fff7ed", color="#b84a14", fontcolor="#431407"];
 
@@ -101,7 +101,7 @@ digraph InternalOverview {
 | :--- | :--- | :--- | :--- | :--- |
 | @ref public_api | **Public** (installed) | `include/vmx/` | `VolumeMixer`, `AudioDevice`, `AudioSession`, `PeakRate`, `VolumeMixerOptions`, `Log` | @ref internal_architecture |
 | @ref mock_api | **Public** (installed, `vmx::mock`) | `include/vmx/mock/`, `src/mock/` | `MockVolumeMixer`, `FakeVolumeMixer`, `FakeAudioDevice`, `FakeAudioSession` | @ref testing_and_ci |
-| @ref internal_core | **Internal** | `src/` | `NotificationDispatcher`, `detail` (`ObserverUtils`, `PeakRouter`, `PeakSink`), `PeriodicWorkThread`, `dsp` (`AudioDsp`), `ProcessDeviceTracker`, `SessionStateCache`, `VolumeMemory` (`AppVolumeStore`, `AppVolumeKey`), `SystemSounds`, `MacOSProcessPolicy` | @ref internal_architecture |
+| @ref internal_core | **Internal** | `src/` | `NotificationDispatcher`, `detail` (`ObserverUtils`, `PeakRouter`, `PeakSink`), `PeriodicWorkThread`, `SerialWorker`, `dsp` (`AudioDsp`), `ProcessDeviceTracker`, `SessionStateCache`, `VolumeMemory` (`AppVolumeStore`, `AppVolumeKey`), `SystemSounds`, `MacOSProcessPolicy` | @ref internal_architecture |
 | @ref internal_macos | **Internal** | `src/MacOS*` | `MacOSVolumeMixer`, `MacOSAudioDevice`, `MacOSAudioSession`, `MacOSProcessTap`, `macos` (`MacOSCoreAudioUtils`) | @ref macos_architecture |
 | @ref internal_windows | **Internal** | `src/Windows*` | `WindowsVolumeMixer`, `WindowsAudioDevice`, `WindowsAudioSession`, COM callback adapters, `WindowsUtils` (`SmartComPtr`, `QueuedWorkThread`, `CoInitializer`) | @ref windows_architecture |
 | @ref internal_linux | **Internal** | `src/Linux*`, `src/Pulse*` | `LinuxVolumeMixer`, `LinuxAudioDevice`, `LinuxAudioSession`, `pulse` (`LinuxPulseApi`, `LinuxPulseClient`, `PulseObjectTracker`, `PulseStreamPolicy`, `PulseMeterBuffer`) | @ref linux_architecture |

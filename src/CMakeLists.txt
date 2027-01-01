@@ -39,6 +39,7 @@ add_library(vmx_core
     CoreAudioBufferList.h
     MacOSProcessPolicy.h
     PeriodicWorkThread.h
+    SerialWorker.h
     ProcessDeviceTracker.h
     PulseMeterBuffer.h
     PulseObjectTracker.h
