@@ -35,7 +35,9 @@ plan. This is the "Humble Object" rule of
 [`docs/testing-and-ci.md`](../testing-and-ci.md) carried one step further:
 the humble part shrinks to the table of OS calls.
 
-**Target:** lines above 80 %, branches above 60 %, with no host-test change
+Branches are counted as decisions in the source since 2027-01-01: GCC on Linux, without the exception paths it adds to calls or the branches it proves unreachable (macOS and Windows add lines only). The figures before that date counted about half exception paths; the targets below are on the new measure. On it, branches were at 82.0 % (1,682 of 2,050) when this measure started.
+
+**Target:** lines above 80 %, branches above 85 %, with no host-test change
 that needs hardware or a permission prompt.
 
 ## Contents
@@ -206,7 +208,7 @@ per missed error path that has documented behaviour. Don't test `assert`s
 or unreachable `default:`s; mark them `// GCOVR_EXCL_LINE` with a reason
 only when they really can't run.
 
-Done when: branches above 60 % merged.
+Done when: branches above 85 % merged.
 
 ### V7. A weekly trend and a watch list
 
