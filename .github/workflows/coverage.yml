@@ -75,10 +75,14 @@ jobs:
         id: test
         run: ctest --preset coverage || echo "failed=true" >> "$GITHUB_OUTPUT"
 
+      # A count above 2^32 can be real (a hot loop in a long test), not
+      # the corruption gcovr guards against: the preset's counters are atomic,
+      # and a negative count still fails.
       - name: Collect
         run: >
           python -m gcovr --root . $(printf -- '--filter %s ' $COVERAGE_INCLUDE)
           --gcov-executable "${{ matrix.gcov }}"
+          --gcov-ignore-parse-errors suspicious_hits.warn_once_per_file
           --json "coverage-${{ matrix.platform }}.json" --txt-summary
           build/coverage
 

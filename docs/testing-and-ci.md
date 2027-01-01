@@ -181,7 +181,7 @@ per-test timeout. The downstream install test is labeled `packaging` with a 120-
 | `release` | Release | ON | ON | OFF | ON | None |
 | `asan` | Debug | OFF | ON | OFF | OFF | `-fsanitize=address,undefined -fno-omit-frame-pointer -g` |
 | `tsan` | Debug | OFF | ON | OFF | OFF | `-fsanitize=thread -fno-omit-frame-pointer -g` |
-| `coverage` | Debug | OFF | ON | OFF | OFF | `--coverage -O0 -g` (GCC or Clang; read by gcovr, see Weekly Code Coverage) |
+| `coverage` | Debug | OFF | ON | OFF | OFF | `--coverage -fprofile-update=atomic -O0 -g` (GCC or Clang; read by gcovr, see Weekly Code Coverage) |
 | `fuzz` | RelWithDebInfo | OFF | OFF | ON | OFF | Clang (`clang` on Linux, Homebrew LLVM on macOS) + `-fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined` |
 
 ```sh
