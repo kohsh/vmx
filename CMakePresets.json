@@ -66,8 +66,8 @@
         "VMX_BUILD_EXAMPLES": "OFF",
         "VMX_BUILD_TESTS": "ON",
         "VMX_INSTALL": "OFF",
-        "CMAKE_CXX_FLAGS": "--coverage -O0 -g",
-        "CMAKE_OBJCXX_FLAGS": "--coverage -O0 -g",
+        "CMAKE_CXX_FLAGS": "--coverage -fprofile-update=atomic -O0 -g",
+        "CMAKE_OBJCXX_FLAGS": "--coverage -fprofile-update=atomic -O0 -g",
         "CMAKE_EXE_LINKER_FLAGS": "--coverage",
         "CMAKE_SHARED_LINKER_FLAGS": "--coverage"
       }
