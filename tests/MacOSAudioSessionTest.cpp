@@ -14,6 +14,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -303,6 +304,31 @@ TEST(MacOSAudioSessionTest, VolumeAndMuteWithoutTapAndWithLiveTap)
         EXPECT_EQ(fake.liveTapCount(), 0u);
         EXPECT_EQ(fake.liveAggregateCount(), 0u);
         EXPECT_EQ(fake.liveIOProcCount(), 0u);
+    }
+}
+
+TEST(MacOSAudioSessionTest, IgnoresNonFiniteVolume)
+{
+    TempVolumeFile tempFile;
+    auto memory = std::make_shared<VolumeMemory>(tempFile.path);
+    auto cache = std::make_shared<MacOSSessionStateCache>();
+    FakeCoreAudio fake;
+    fake.addOutputDevice(kDevId, "uid-1", "Speakers", 2);
+    fake.addProcess(kProcId, 1001001, "com.example.Player", { kDevId }, 1);
+    auto session = std::make_shared<MacOSAudioSession>(kProcId, kDevId, "uid-1", cache, memory, fake.api());
+    ASSERT_TRUE(session->changeVolume(0.35f));
+
+    constexpr float kInfinity = std::numeric_limits<float>::infinity();
+    for (const float volume : { std::numeric_limits<float>::quiet_NaN(), kInfinity, -kInfinity })
+    {
+        EXPECT_FALSE(session->changeVolume(volume)) << volume;
+        EXPECT_FLOAT_EQ(session->getVolume(), 0.35f) << volume;
+        const auto cached = cache->find(1001001u, "com.example.Player");
+        ASSERT_TRUE(cached.has_value());
+        EXPECT_FLOAT_EQ(cached->volume, 0.35f) << volume;
+        const auto remembered = memory->recall("name:Player");
+        ASSERT_TRUE(remembered.has_value());
+        EXPECT_NEAR(*remembered, 0.35f, 1e-4f) << volume;
     }
 }
 

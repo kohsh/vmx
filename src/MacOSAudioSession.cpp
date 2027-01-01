@@ -7,6 +7,7 @@
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <exception>
 #include <filesystem>
@@ -275,6 +276,11 @@ MacOSAudioSession::handleAuthorizationState()
 bool
 MacOSAudioSession::changeVolume(float volume)
 {
+    if (!std::isfinite(volume))
+    {
+        return false;
+    }
+
     if (!m_processTap || !m_processTap->isActive())
     {
         logMessage(LogLevel::Warning, "MacOSAudioSession",

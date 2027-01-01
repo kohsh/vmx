@@ -4,6 +4,7 @@
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
+#include <cmath>
 #include <exception>
 #include <utility>
 #include <vector>
@@ -467,6 +468,11 @@ MacOSAudioDevice::refreshMute()
 bool
 MacOSAudioDevice::changeVolume(float volume)
 {
+    if (!std::isfinite(volume))
+    {
+        return false;
+    }
+
     LOCK_GUARD(m_mutex);
     const Float32 clamped = static_cast<Float32>(std::clamp(volume, 0.0f, 1.0f));
     bool bFoundSettable = false;
