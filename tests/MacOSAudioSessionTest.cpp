@@ -35,6 +35,7 @@ using vmx::MacOSProcessTap;
 using vmx::MacOSSessionStateCache;
 using vmx::VolumeMemory;
 using vmx::test::FakeCoreAudio;
+using vmx::test::LogCounter;
 using vmx::test::MockSessionObserver;
 using vmx::test::flushDispatcher;
 
@@ -544,6 +545,27 @@ TEST(MacOSAudioSessionTest, ListenersUpdateStateAndUnregisterOnDestruction)
     EXPECT_EQ(fake.liveTapCount(), 0u);
     EXPECT_EQ(fake.liveAggregateCount(), 0u);
     EXPECT_EQ(fake.liveIOProcCount(), 0u);
+}
+
+TEST(MacOSAudioSessionTest, MutingWhilePermissionIsPendingIsExplainedOnce)
+{
+    if (MacOSProcessTap::isProcessAuthorized())
+    {
+        GTEST_SKIP() << "Process-wide tap authorization is already set";
+    }
+
+    FakeCoreAudio fake;
+    fake.addOutputDevice(kDevId, "uid-1", "Speakers", 2);
+    fake.addProcess(kProcId, 1001001, "com.example.App", { kDevId }, 1);
+    auto session = std::make_shared<MacOSAudioSession>(kProcId, kDevId, "uid-1", nullptr, nullptr, fake.api());
+
+    const LogCounter log("is pending macOS System Audio Recording permission");
+    EXPECT_TRUE(session->changeMute(true));
+    EXPECT_TRUE(session->isMuted());
+    EXPECT_EQ(log.count(), 1);
+    EXPECT_TRUE(session->changeMute(false));
+    EXPECT_TRUE(session->changeVolume(0.5f));
+    EXPECT_EQ(log.count(), 1);
 }
 
 } // namespace

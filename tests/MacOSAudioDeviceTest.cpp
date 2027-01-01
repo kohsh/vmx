@@ -23,6 +23,7 @@ using vmx::AudioDevice;
 using vmx::MacOSAudioDevice;
 using vmx::MacOSSessionStateCache;
 using vmx::test::FakeCoreAudio;
+using vmx::test::LogCounter;
 using vmx::test::MockDeviceObserver;
 using vmx::test::flushDispatcher;
 
@@ -424,6 +425,28 @@ TEST(MacOSAudioDeviceTest, PeakSampleCombinesSessionAndPeakOnlyTapWithVolumeAndM
     EXPECT_EQ(fake.liveTapCount(), 0u);
     EXPECT_EQ(fake.liveAggregateCount(), 0u);
     EXPECT_EQ(fake.liveIOProcCount(), 0u);
+}
+
+TEST(MacOSAudioDeviceTest, AMissingNameIsLoggedOncePerLoss)
+{
+    FakeCoreAudio fake;
+    fake.addOutputDevice(kDevId, "uid-1", "Speakers", 2);
+    auto device = std::make_shared<MacOSAudioDevice>(kDevId, false, nullptr, nullptr, fake.api());
+
+    const LogCounter log("falling back to device UID");
+    const auto fireName = [&fake] { fake.fire(kDevId, kAudioObjectPropertyName); };
+    fake.removeProperty(kDevId, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal);
+    fireName();
+    fireName();
+    EXPECT_EQ(device->getName(), "uid-1");
+    EXPECT_EQ(log.count(), 1);
+
+    fake.setStringProperty(kDevId, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, "Speakers");
+    fireName();
+    EXPECT_EQ(device->getName(), "Speakers");
+    fake.removeProperty(kDevId, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal);
+    fireName();
+    EXPECT_EQ(log.count(), 2);
 }
 
 } // namespace
