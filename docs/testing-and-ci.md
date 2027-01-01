@@ -100,6 +100,15 @@ Rather than introducing virtual mock layers inside the library, `VolumeMixer`, `
   from `flushDispatcher()` guarantees every previously enqueued observer callback has finished
   executing—making asynchronous callback tests 100% deterministic with zero `sleep()` flakes.
 
+### The Fake CoreAudio (`tests/MacOSFakeCoreAudio.h`)
+The macOS backend reaches CoreAudio only through the `MacOSCoreAudioApi` table. `FakeCoreAudio`
+fills that table with an in-memory tree of devices, processes and taps, so the real
+`MacOSVolumeMixer`, `MacOSAudioDevice`, `MacOSAudioSession` and `MacOSProcessTap` run without audio
+hardware or a permission prompt. A test changes a property, fires its listeners and waits for them,
+makes any call fail, or feeds samples to a tap's IO proc. It ends by checking that no listener, tap,
+aggregate device or IO proc is left. The fake shows only how CoreAudio was understood: real taps and
+hardware are still checked by hand (Zone 4).
+
 The installed `vmx::mock` target (`<vmx/mock/*.h>`) offers consumers the same seam:
 `vmx::mock::FakeVolumeMixer`, `FakeAudioDevice` and `FakeAudioSession` subclass the same base
 classes, with `emit*()` methods to publish changes and `setFailBackend()` to refuse them, and
@@ -165,6 +174,10 @@ deterministically without audio hardware.
 | **AudioDsp** | `tests/AudioDspTest.cpp` | `AudioDsp` (backing `MacOSProcessTap` RT IOProc) | `stepGain()` linear ramping & exact target snapping, `measurePeak()` across planar and interleaved buffers, mono-to-stereo upmix, smooth ramp to mute, interleaved &harr; planar layout conversions |
 | **AudioBufferView** | `tests/AudioBufferViewTest.cpp` | `AudioBufferView` (backing `MacOSProcessTap` RT IOProc) | Bounds-checked planar & interleaved `AudioBufferView` construction, `kMaxChannels` clamping, buffer offset handling, zero-channel and partial-frame safety |
 | **MacOSCoreAudioApi** | `tests/MacOSCoreAudioApiTest.cpp` (macOS only) | `MacOSCoreAudioApi` | The default table holds the system's CoreAudio functions, with none missing. |
+| **MacOSCoreAudioUtils** | `tests/MacOSCoreAudioUtilsTest.cpp` (macOS only) | `MacOSCoreAudioUtils.h` | Each property reader with the property present, missing, failing and short; strings, URLs and stream configurations; process paths. |
+| **MacOSAudioDevice** | `tests/MacOSAudioDeviceTest.cpp` (macOS only) | `MacOSAudioDevice` | Name, UID and state; each volume and mute tier, read, written, read-only and failing; listeners; sessions and peak-only taps; the synthesized peak. |
+| **MacOSAudioSession** | `tests/MacOSAudioSessionTest.cpp` (macOS only) | `MacOSAudioSession`, `MacOSProcessTap` | Identity, state, volume and mute with and without a tap, authorization when audio arrives, restored settings, the silence hint, listeners. |
+| **MacOSVolumeMixer** | `tests/MacOSVolumeMixerTest.cpp` (macOS only) | `MacOSVolumeMixer` | Devices and processes appearing and going, the default device, skipped aggregates, its own and transient processes, System Sounds, failing registrations, peaks reaching an observer. |
 | **CoreAudioBufferList** | `tests/CoreAudioBufferListTest.cpp` | `CoreAudioBufferList` (backing `MacOSCoreAudioUtils` / `MacOSProcessTap`) | Bounds checking `mNumberBuffers` against returned byte size before reading buffer headers, overflow-safe channel summation, property array capacity clamping |
 | **ProcessDeviceTracker** | `tests/ProcessDeviceTrackerTest.cpp` | `ProcessDeviceTracker` (backing `MacOSVolumeMixer`) | Ignoring idle never-attached processes, retaining last-known device on pause/detach, dropping exited processes (even if ID later reappears), migrating retained paused processes when default device changes while leaving non-default pinned processes intact, pruning unplugged non-default devices, explicit output device switching, pinned processes (always present on their pinned device while idle, following the devices they actually use while playing, ignored when pinned to an unknown device) |
 | **SystemSounds** | `tests/SystemSoundsTest.cpp` | `isMacOSSystemSoundsProcess()` (backing `MacOSVolumeMixer` and `MacOSAudioSession`) | Recognizing `systemsoundserverd` by executable path, bare name or bundle ID, and not matching other processes or look-alike names |
