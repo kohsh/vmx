@@ -101,7 +101,8 @@ device roles (`eConsole`, `eMultimedia`, `eCommunications`).
 
 VMX models a clean set of **active output devices** with a single boolean `isDefault()`.
 `WindowsVolumeMixer` and `CMMNotificationClient` mold WASAPI to this contract via the following
-state machine:
+state machine. Every event in it runs on the mixer's own worker thread, not on the one Windows
+calls `CMMNotificationClient` on (decision 5 below):
 
 @dot "WindowsVolumeMixer endpoint filtering and hot-plug state machine"
 digraph WindowsEndpointLifecycle {
@@ -139,7 +140,7 @@ Key design decisions in `WindowsVolumeMixer`:
    with out-of-lock construction + atomic `emplace()` + out-of-lock `duplicateDevice.reset()` makes
    device arrival idempotent and deadlock-free even if both callbacks race simultaneously.
 3. **State transition notification before removal**: When a tracked device leaves
-   `DEVICE_STATE_ACTIVE` (e.g., headphones unplugged), `OnDeviceStateChanged` first pushes
+   `DEVICE_STATE_ACTIVE` (e.g., headphones unplugged), `handleDeviceStateChanged` first pushes
    `updateState(win::fromDeviceState(dwNewState))` so observers observing the device see the
    `Unplugged`/`Disabled`/`NotPresent` transition before `onAudioDeviceRemoved` arrives in FIFO
    order.
@@ -149,6 +150,20 @@ Key design decisions in `WindowsVolumeMixer`:
      `eConsole`).
    - `OnPropertyValueChanged` filters strictly to `PKEY_Device_DeviceDesc` (ignoring unrelated
      driver/endpoint store property churn) and re-reads the updated name via `ScopedPropVariant`.
+5. **Nothing on Windows' notification thread**: Microsoft's documentation for
+   `IMMNotificationClient` says a callback must not block, and must not call back into the
+   device enumerator. Releasing a removed endpoint's audio objects is such a call: it unregisters
+   their own notifications (`UnregisterMediaCallback`), which waits for every notification in
+   progress to end, the callback's own included. It never ends, and the callback holds the
+   enumerator's lock, so the next `UnregisterEndpointNotificationCallback`, in
+   `~WindowsVolumeMixer`, waits for ever too. VMX Deck saw exactly that when an HDMI or USB output
+   went away on waking: its device list stopped changing, and Quit hung with the app's tray icon
+   already gone. So each callback copies its event (the device ID, the new state) and queues it on
+   `m_deviceEvents`, a `SerialWorker` whose thread has COM for as long as it runs, and returns at
+   once. The worker keeps the events in order. `~WindowsVolumeMixer` unregisters the callback
+   first, then stops the worker, dropping events that have not started. The test
+   `WindowsNotificationClientTest` holds the mixer's lock and checks that every callback still
+   returns.
 
 ---
 
@@ -280,7 +295,9 @@ threads. Every callback override across all five COM adapter classes (`CMMNotifi
 `CAudioSessionLifetimeObserver`, `CAudioSessionNotification`, `CAudioEndpointVolumeCallback`, and
 `CAudioSessionEvents`) wraps its body in `try/catch (const std::exception&)` + `catch (...)`, logs
 at `LogLevel::Info`, and returns `E_FAIL`. All five adapters also implement thread-safe
-`InterlockedIncrement`/`InterlockedDecrement` reference counting.
+`InterlockedIncrement`/`InterlockedDecrement` reference counting. `CMMNotificationClient`'s
+callbacks only queue their event (§2, decision 5), so the firewall there is around the queueing,
+and its handlers' exceptions are caught and logged by `SerialWorker`.
 
 ---
 

@@ -4,8 +4,10 @@
 
 /* ==== Standard Library Includes ========================================== */
 #include <exception>
+#include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace vmx
@@ -14,7 +16,11 @@ namespace vmx
 /* ==== WindowsVolumeMixer Class =========================================== */
 WindowsVolumeMixer::WindowsVolumeMixer()
   : m_pMMNotificationClient{ new CMMNotificationClient(*this), false },
-    m_peakSamplingThread([this](){ peakSample(); }, std::chrono::milliseconds(0))
+    m_peakSamplingThread([this](){ peakSample(); }, std::chrono::milliseconds(0)),
+    m_deviceEvents("WindowsVolumeMixer", [](const std::function<void()> &loop) {
+        CoInitializer com{};
+        loop();
+    })
 {
     HRESULT hr;
     UINT    deviceCount;
@@ -103,6 +109,8 @@ WindowsVolumeMixer::~WindowsVolumeMixer()
         (void)m_pMMDeviceEnumerator->UnregisterEndpointNotificationCallback(m_pMMNotificationClient.get());
         m_bNotificationClientRegistered = false;
     }
+    // No more events can come: drop the queued ones and wait for the one running.
+    m_deviceEvents.stop();
 }
 
 void
@@ -269,6 +277,97 @@ WindowsVolumeMixer::peakSample()
     }
 }
 
+void
+WindowsVolumeMixer::handleDefaultDeviceChanged(const std::wstring &deviceIdWide)
+{
+    LOCK_GUARD(m_mutex);
+    const std::string deviceId = deviceIdWide.empty() ? "" : win::utf8Encode(deviceIdWide.c_str());
+    for (auto &entry : m_audioDevicesMirror)
+    {
+        entry.second->updateDefault(!deviceId.empty() && deviceId == entry.first);
+    }
+}
+
+void
+WindowsVolumeMixer::handleDeviceRemoved(const std::wstring &deviceIdWide)
+{
+    std::shared_ptr<WindowsAudioDevice> removedDevice;
+    {
+        LOCK_GUARD(m_mutex);
+        const std::string deviceId = win::utf8Encode(deviceIdWide.c_str());
+        auto it = m_audioDevicesMirror.find(deviceId);
+        if (it != m_audioDevicesMirror.end())
+        {
+            removedDevice = std::move(it->second);
+            m_audioDevicesMirror.erase(it);
+        }
+        removeDevice(deviceId);
+    }
+    removedDevice.reset();
+}
+
+void
+WindowsVolumeMixer::handleDeviceStateChanged(const std::wstring &deviceIdWide, DWORD newState)
+{
+    const std::string deviceId = win::utf8Encode(deviceIdWide.c_str());
+    if (newState == DEVICE_STATE_ACTIVE)
+    {
+        bool bAlreadyTracked = false;
+        {
+            LOCK_GUARD(m_mutex);
+            auto it = m_audioDevicesMirror.find(deviceId);
+            if (it != m_audioDevicesMirror.end())
+            {
+                it->second->updateState(win::fromDeviceState(newState));
+                bAlreadyTracked = true;
+            }
+        }
+        if (!bAlreadyTracked)
+        {
+            tryAddRenderDevice(deviceIdWide.c_str());
+        }
+        return;
+    }
+
+    std::shared_ptr<WindowsAudioDevice> removedDevice;
+    {
+        LOCK_GUARD(m_mutex);
+        auto it = m_audioDevicesMirror.find(deviceId);
+        if (it != m_audioDevicesMirror.end())
+        {
+            it->second->updateState(win::fromDeviceState(newState));
+            removedDevice = std::move(it->second);
+            m_audioDevicesMirror.erase(it);
+            removeDevice(deviceId);
+        }
+    }
+    removedDevice.reset();
+}
+
+void
+WindowsVolumeMixer::handleDeviceNameChanged(const std::wstring &deviceIdWide)
+{
+    LOCK_GUARD(m_mutex);
+    const std::string deviceId = win::utf8Encode(deviceIdWide.c_str());
+    auto it = m_audioDevicesMirror.find(deviceId);
+    if (it == m_audioDevicesMirror.end())
+    {
+        return;
+    }
+    ScopedPropVariant varString;
+    const HRESULT hr = it->second->m_pPropertyStore->GetValue(PKEY_Device_DeviceDesc, varString.ptr());
+    if (FAILED(hr))
+    {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            std::format("Failed to read updated name for device '{}': hr=0x{:x}", deviceId, static_cast<unsigned>(hr)));
+        return;
+    }
+    if (varString.get().vt == VT_LPWSTR && varString.get().pwszVal != nullptr)
+    {
+        it->second->updateName(win::utf8Encode(varString.get().pwszVal));
+    }
+}
+
 /* ==== CMMNotificationClient Class ======================================== */
 CMMNotificationClient::CMMNotificationClient(WindowsVolumeMixer &parent)
   : m_ref(1),
@@ -318,6 +417,29 @@ CMMNotificationClient::QueryInterface
     return S_OK;
 }
 
+// Each callback copies its event and queues it: Windows' notification thread must not block
+// or release audio objects (see WindowsVolumeMixer).
+HRESULT
+CMMNotificationClient::post(std::function<void()> task)
+{
+    try
+    {
+        m_parent.m_deviceEvents.enqueue(std::move(task));
+        return S_OK;
+    }
+    catch (const std::exception &e)
+    {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer",
+            std::string("Could not queue an endpoint event: ") + e.what());
+        return E_FAIL;
+    }
+    catch (...)
+    {
+        logMessage(LogLevel::Info, "WindowsVolumeMixer", "Could not queue an endpoint event");
+        return E_FAIL;
+    }
+}
+
 HRESULT STDMETHODCALLTYPE
 CMMNotificationClient::OnDefaultDeviceChanged
 (
@@ -326,33 +448,13 @@ CMMNotificationClient::OnDefaultDeviceChanged
     LPCWSTR pwstrDeviceId
 )
 {
-    try
+    if ((flow != eRender) || (role != eConsole))
     {
-        if ((flow == eRender) &&
-            (role == eConsole))
-        {
-            LOCK_GUARD(m_parent.m_mutex);
-            std::string deviceId = pwstrDeviceId ? win::utf8Encode(pwstrDeviceId) : "";
-            for (auto &entry : m_parent.m_audioDevicesMirror)
-            {
-                entry.second->updateDefault(!deviceId.empty() && deviceId == entry.first);
-            }
-        }
-
         return S_OK;
     }
-    catch (const std::exception &e)
-    {
-        logMessage(LogLevel::Info, "WindowsVolumeMixer",
-            std::string("Unexpected exception in OnDefaultDeviceChanged: ") + e.what());
-        return E_FAIL;
-    }
-    catch (...)
-    {
-        logMessage(LogLevel::Info, "WindowsVolumeMixer",
-            "Unexpected unknown exception in OnDefaultDeviceChanged");
-        return E_FAIL;
-    }
+    return post([&parent = m_parent, id = std::wstring(pwstrDeviceId ? pwstrDeviceId : L"")] {
+        parent.handleDefaultDeviceChanged(id);
+    });
 }
 
 HRESULT STDMETHODCALLTYPE
@@ -365,24 +467,9 @@ CMMNotificationClient::OnDeviceAdded
     {
         return S_OK;
     }
-
-    try
-    {
-        m_parent.tryAddRenderDevice(pwstrDeviceId);
-        return S_OK;
-    }
-    catch (const std::exception &e)
-    {
-        logMessage(LogLevel::Info, "WindowsVolumeMixer",
-            std::string("Unexpected exception in OnDeviceAdded: ") + e.what());
-        return E_FAIL;
-    }
-    catch (...)
-    {
-        logMessage(LogLevel::Info, "WindowsVolumeMixer",
-            "Unexpected unknown exception in OnDeviceAdded");
-        return E_FAIL;
-    }
+    return post([&parent = m_parent, id = std::wstring(pwstrDeviceId)] {
+        parent.tryAddRenderDevice(id.c_str());
+    });
 }
 
 HRESULT STDMETHODCALLTYPE
@@ -395,38 +482,9 @@ CMMNotificationClient::OnDeviceRemoved
     {
         return S_OK;
     }
-
-    try
-    {
-        std::shared_ptr<WindowsAudioDevice> removedDevice;
-        {
-            LOCK_GUARD(m_parent.m_mutex);
-            std::string deviceId = win::utf8Encode(pwstrDeviceId);
-
-            auto it = m_parent.m_audioDevicesMirror.find(deviceId);
-            if (it != m_parent.m_audioDevicesMirror.end())
-            {
-                removedDevice = std::move(it->second);
-                m_parent.m_audioDevicesMirror.erase(it);
-            }
-            m_parent.removeDevice(deviceId);
-        }
-        removedDevice.reset();
-
-        return S_OK;
-    }
-    catch (const std::exception &e)
-    {
-        logMessage(LogLevel::Info, "WindowsVolumeMixer",
-            std::string("Unexpected exception in OnDeviceRemoved: ") + e.what());
-        return E_FAIL;
-    }
-    catch (...)
-    {
-        logMessage(LogLevel::Info, "WindowsVolumeMixer",
-            "Unexpected unknown exception in OnDeviceRemoved");
-        return E_FAIL;
-    }
+    return post([&parent = m_parent, id = std::wstring(pwstrDeviceId)] {
+        parent.handleDeviceRemoved(id);
+    });
 }
 
 HRESULT STDMETHODCALLTYPE
@@ -440,60 +498,9 @@ CMMNotificationClient::OnDeviceStateChanged
     {
         return S_OK;
     }
-
-    try
-    {
-        const std::string deviceId = win::utf8Encode(pwstrDeviceId);
-
-        if (dwNewState == DEVICE_STATE_ACTIVE)
-        {
-            bool bAlreadyTracked = false;
-            {
-                LOCK_GUARD(m_parent.m_mutex);
-                auto it = m_parent.m_audioDevicesMirror.find(deviceId);
-                if (it != m_parent.m_audioDevicesMirror.end())
-                {
-                    it->second->updateState(win::fromDeviceState(dwNewState));
-                    bAlreadyTracked = true;
-                }
-            }
-
-            if (!bAlreadyTracked)
-            {
-                m_parent.tryAddRenderDevice(pwstrDeviceId);
-            }
-        }
-        else
-        {
-            std::shared_ptr<WindowsAudioDevice> removedDevice;
-            {
-                LOCK_GUARD(m_parent.m_mutex);
-                auto it = m_parent.m_audioDevicesMirror.find(deviceId);
-                if (it != m_parent.m_audioDevicesMirror.end())
-                {
-                    it->second->updateState(win::fromDeviceState(dwNewState));
-                    removedDevice = std::move(it->second);
-                    m_parent.m_audioDevicesMirror.erase(it);
-                    m_parent.removeDevice(deviceId);
-                }
-            }
-            removedDevice.reset();
-        }
-
-        return S_OK;
-    }
-    catch (const std::exception &e)
-    {
-        logMessage(LogLevel::Info, "WindowsVolumeMixer",
-            std::string("Unexpected exception in OnDeviceStateChanged: ") + e.what());
-        return E_FAIL;
-    }
-    catch (...)
-    {
-        logMessage(LogLevel::Info, "WindowsVolumeMixer",
-            "Unexpected unknown exception in OnDeviceStateChanged");
-        return E_FAIL;
-    }
+    return post([&parent = m_parent, id = std::wstring(pwstrDeviceId), dwNewState] {
+        parent.handleDeviceStateChanged(id, dwNewState);
+    });
 }
 
 HRESULT STDMETHODCALLTYPE
@@ -503,54 +510,15 @@ CMMNotificationClient::OnPropertyValueChanged
     const PROPERTYKEY key
 )
 {
-    if (!pwstrDeviceId)
-    {
-        return S_OK;
-    }
-
-    if (!IsEqualGUID(key.fmtid, PKEY_Device_DeviceDesc.fmtid) ||
+    if (!pwstrDeviceId ||
+        !IsEqualGUID(key.fmtid, PKEY_Device_DeviceDesc.fmtid) ||
         key.pid != PKEY_Device_DeviceDesc.pid)
     {
         return S_OK;
     }
-
-    try
-    {
-        LOCK_GUARD(m_parent.m_mutex);
-        std::string deviceId = win::utf8Encode(pwstrDeviceId);
-
-        auto it = m_parent.m_audioDevicesMirror.find(deviceId);
-        if (it != m_parent.m_audioDevicesMirror.end())
-        {
-            CoInitializer com{};
-            ScopedPropVariant varString;
-            HRESULT hr = it->second->m_pPropertyStore->GetValue(PKEY_Device_DeviceDesc, varString.ptr());
-            if (FAILED(hr))
-            {
-                logMessage(LogLevel::Info, "WindowsVolumeMixer",
-                    std::format("Failed to read updated name for device '{}': hr=0x{:x}", deviceId, static_cast<unsigned>(hr)));
-                return hr;
-            }
-            if (varString.get().vt == VT_LPWSTR && varString.get().pwszVal != nullptr)
-            {
-                std::string name = win::utf8Encode(varString.get().pwszVal);
-                it->second->updateName(name);
-            }
-        }
-        return S_OK;
-    }
-    catch (const std::exception &e)
-    {
-        logMessage(LogLevel::Info, "WindowsVolumeMixer",
-            std::string("Unexpected exception in OnPropertyValueChanged: ") + e.what());
-        return E_FAIL;
-    }
-    catch (...)
-    {
-        logMessage(LogLevel::Info, "WindowsVolumeMixer",
-            "Unexpected unknown exception in OnPropertyValueChanged");
-        return E_FAIL;
-    }
+    return post([&parent = m_parent, id = std::wstring(pwstrDeviceId)] {
+        parent.handleDeviceNameChanged(id);
+    });
 }
 
 /* ==== Factory Functions ================================================== */
