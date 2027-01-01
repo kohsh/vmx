@@ -21,6 +21,11 @@ add_executable(vmx_tests
     VolumeMixerTest.cpp
     PeriodicWorkThreadTest.cpp
     SerialWorkerTest.cpp
+    $<$<PLATFORM_ID:Windows>:WindowsFakeAudio.h>
+    $<$<PLATFORM_ID:Windows>:WindowsFakeAudio.cpp>
+    $<$<PLATFORM_ID:Windows>:WindowsAudioSessionTest.cpp>
+    $<$<PLATFORM_ID:Windows>:WindowsAudioDeviceTest.cpp>
+    $<$<PLATFORM_ID:Windows>:WindowsVolumeMixerTest.cpp>
     $<$<PLATFORM_ID:Windows>:WindowsNotificationClientTest.cpp>
     AudioDspTest.cpp
     AudioBufferViewTest.cpp
