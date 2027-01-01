@@ -39,6 +39,7 @@ bool isFloat32LinearPcm(const AudioStreamBasicDescription &asbd) noexcept
 }
 
 bool getStreamFormat(
+    const MacOSCoreAudioApi &api,
     AudioObjectID objectId,
     AudioObjectPropertySelector selector,
     AudioObjectPropertyScope scope,
@@ -50,18 +51,18 @@ bool getStreamFormat(
         scope,
         kAudioObjectPropertyElementMain
     };
-    if (!AudioObjectHasProperty(objectId, &address))
+    if (!api.AudioObjectHasProperty(objectId, &address))
     {
         return false;
     }
 
     UInt32 dataSize = sizeof(outAsbd);
-    return AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, &outAsbd) == noErr;
+    return api.AudioObjectGetPropertyData(objectId, &address, 0, nullptr, &dataSize, &outAsbd) == noErr;
 }
 
-UInt32 getInputBufferCount(AudioDeviceID deviceId)
+UInt32 getInputBufferCount(const MacOSCoreAudioApi &api, AudioDeviceID deviceId)
 {
-    return macos::getInputBufferCount(deviceId);
+    return macos::getInputBufferCount(api, deviceId);
 }
 
 void updateAtomicMax(std::atomic<float> &target, float value) noexcept
@@ -123,21 +124,21 @@ dsp::AudioBufferView makeOutputView(AudioBufferList *bufferList) noexcept
     );
 }
 
-bool isDeviceAlive(AudioDeviceID deviceId)
+bool isDeviceAlive(const MacOSCoreAudioApi &api, AudioDeviceID deviceId)
 {
     const AudioObjectPropertyAddress address = {
         kAudioDevicePropertyDeviceIsAlive,
         kAudioObjectPropertyScopeGlobal,
         kAudioObjectPropertyElementMain
     };
-    if (!AudioObjectHasProperty(deviceId, &address))
+    if (!api.AudioObjectHasProperty(deviceId, &address))
     {
         return true;
     }
 
     UInt32 alive = 0;
     UInt32 dataSize = sizeof(alive);
-    if (AudioObjectGetPropertyData(deviceId, &address, 0, nullptr, &dataSize, &alive) != noErr)
+    if (api.AudioObjectGetPropertyData(deviceId, &address, 0, nullptr, &dataSize, &alive) != noErr)
     {
         return false;
     }
@@ -177,9 +178,11 @@ MacOSProcessTap::MacOSProcessTap(
     float initialVolume,
     bool bInitialMuted,
     std::function<void()> onAuthorized,
-    bool bMonitorOnly
+    bool bMonitorOnly,
+    const MacOSCoreAudioApi &api
 )
-  : m_processObjectId(processObjectId),
+  : m_api(api),
+    m_processObjectId(processObjectId),
     m_targetDeviceId(targetDeviceId),
     m_targetDeviceUid(std::move(targetDeviceUid)),
     m_bMonitorOnly(bMonitorOnly),
@@ -255,7 +258,8 @@ MacOSProcessTap::create(
     float initialVolume,
     bool bInitialMuted,
     std::function<void()> onAuthorized,
-    bool bMonitorOnly
+    bool bMonitorOnly,
+    const MacOSCoreAudioApi &api
 )
 {
     auto tap = std::unique_ptr<MacOSProcessTap>(
@@ -266,7 +270,8 @@ MacOSProcessTap::create(
             initialVolume,
             bInitialMuted,
             std::move(onAuthorized),
-            bMonitorOnly
+            bMonitorOnly,
+            api
         )
     );
     {
@@ -355,9 +360,9 @@ MacOSProcessTap::registerTargetListeners()
 
     for (const auto &address : addresses)
     {
-        if (AudioObjectHasProperty(m_targetDeviceId, &address))
+        if (m_api.AudioObjectHasProperty(m_targetDeviceId, &address))
         {
-            const OSStatus status = AudioObjectAddPropertyListenerBlock(
+            const OSStatus status = m_api.AudioObjectAddPropertyListenerBlock(
                 m_targetDeviceId, &address, m_recovery->queue, m_recovery->listenerBlock);
             if (status == noErr)
             {
@@ -384,7 +389,7 @@ MacOSProcessTap::unregisterTargetListeners()
 
     for (const auto &address : m_recovery->targetAddresses)
     {
-        (void)AudioObjectRemovePropertyListenerBlock(
+        (void)m_api.AudioObjectRemovePropertyListenerBlock(
             m_targetDeviceId, &address, m_recovery->queue, m_recovery->listenerBlock);
     }
     m_recovery->targetAddresses.clear();
@@ -406,9 +411,9 @@ MacOSProcessTap::registerAggregateListenersLocked()
 
     for (const auto &address : addresses)
     {
-        if (AudioObjectHasProperty(m_aggregateDeviceId, &address))
+        if (m_api.AudioObjectHasProperty(m_aggregateDeviceId, &address))
         {
-            const OSStatus status = AudioObjectAddPropertyListenerBlock(
+            const OSStatus status = m_api.AudioObjectAddPropertyListenerBlock(
                 m_aggregateDeviceId, &address, m_recovery->queue, m_recovery->listenerBlock);
             if (status == noErr)
             {
@@ -436,7 +441,7 @@ MacOSProcessTap::unregisterAggregateListenersLocked()
 
     for (const auto &address : m_recovery->aggregateAddresses)
     {
-        (void)AudioObjectRemovePropertyListenerBlock(
+        (void)m_api.AudioObjectRemovePropertyListenerBlock(
             m_aggregateDeviceId, &address, m_recovery->queue, m_recovery->listenerBlock);
     }
     m_recovery->aggregateAddresses.clear();
@@ -451,7 +456,7 @@ MacOSProcessTap::handleDeviceConfigurationChange()
         return;
     }
 
-    if (!isDeviceAlive(m_targetDeviceId))
+    if (!isDeviceAlive(m_api, m_targetDeviceId))
     {
         logMessage(LogLevel::Info, "MacOSProcessTap", "Target output device went offline; stopping tap for process " + std::to_string(m_processObjectId));
         stopLocked();
@@ -551,8 +556,8 @@ MacOSProcessTap::setTapMuteBehaviorLocked(bool bMuteWhenTapped)
                 kAudioObjectPropertyElementMain
             };
             Boolean settable = false;
-            if (!AudioObjectHasProperty(m_tapId, &descAddr) ||
-                AudioObjectIsPropertySettable(m_tapId, &descAddr, &settable) != noErr ||
+            if (!m_api.AudioObjectHasProperty(m_tapId, &descAddr) ||
+                m_api.AudioObjectIsPropertySettable(m_tapId, &descAddr, &settable) != noErr ||
                 !settable)
             {
                 return false;
@@ -563,7 +568,7 @@ MacOSProcessTap::setTapMuteBehaviorLocked(bool bMuteWhenTapped)
             updatedDesc.muteBehavior = bMuteWhenTapped ? CATapMutedWhenTapped : CATapUnmuted;
 
             CFTypeRef descRef = (__bridge CFTypeRef)updatedDesc;
-            const OSStatus status = AudioObjectSetPropertyData(
+            const OSStatus status = m_api.AudioObjectSetPropertyData(
                 m_tapId,
                 &descAddr,
                 0,
@@ -681,7 +686,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
             tapDescription.muteBehavior = bMuteWhenTapped ? CATapMutedWhenTapped : CATapUnmuted;
 
             AudioObjectID createdTapId = kAudioObjectUnknown;
-            OSStatus status = AudioHardwareCreateProcessTap(tapDescription, &createdTapId);
+            OSStatus status = m_api.AudioHardwareCreateProcessTap((__bridge CFTypeRef)tapDescription, &createdTapId);
             if (status != noErr || createdTapId == kAudioObjectUnknown)
             {
                 logMessage(m_bMonitorOnly ? LogLevel::Debug : LogLevel::Warning, "MacOSProcessTap",
@@ -697,7 +702,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
             }
 
             AudioStreamBasicDescription tapAsbd{};
-            if (getStreamFormat(m_tapId, kAudioTapPropertyFormat, kAudioObjectPropertyScopeGlobal, tapAsbd) &&
+            if (getStreamFormat(m_api, m_tapId, kAudioTapPropertyFormat, kAudioObjectPropertyScopeGlobal, tapAsbd) &&
                 !isFloat32LinearPcm(tapAsbd))
             {
                 logMessage(LogLevel::Warning, "MacOSProcessTap", "Tap stream format is not 32-bit float LinearPCM; aborting tap startup");
@@ -714,7 +719,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
                 };
                 CFStringRef cfTapUid = nullptr;
                 UInt32 uidSize = sizeof(cfTapUid);
-                if (AudioObjectGetPropertyData(m_tapId, &uidAddr, 0, nullptr, &uidSize, &cfTapUid) == noErr && cfTapUid != nullptr)
+                if (m_api.AudioObjectGetPropertyData(m_tapId, &uidAddr, 0, nullptr, &uidSize, &cfTapUid) == noErr && cfTapUid != nullptr)
                 {
                     nsTapUid = CFBridgingRelease(cfTapUid);
                 }
@@ -723,7 +728,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
             // If the target hardware device also exposes input buffers (e.g. a
             // combined USB interface), its input buffers precede the tap's
             // input buffers inside the aggregate device's inInputData list.
-            m_tapInputBufferOffset = getInputBufferCount(m_targetDeviceId);
+            m_tapInputBufferOffset = getInputBufferCount(m_api, m_targetDeviceId);
 
             NSString *nsAggUid = [NSString stringWithFormat:@"%s%@",
                 kAggregateUidPrefix, [NSUUID UUID].UUIDString];
@@ -749,7 +754,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
             };
 
             AudioDeviceID createdAggId = kAudioObjectUnknown;
-            status = AudioHardwareCreateAggregateDevice(
+            status = m_api.AudioHardwareCreateAggregateDevice(
                 (__bridge CFDictionaryRef)aggregateDesc,
                 &createdAggId
             );
@@ -762,7 +767,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
             m_aggregateDeviceId = createdAggId;
 
             AudioStreamBasicDescription outputAsbd{};
-            if (getStreamFormat(m_aggregateDeviceId, kAudioDevicePropertyStreamFormat, kAudioObjectPropertyScopeOutput, outputAsbd) &&
+            if (getStreamFormat(m_api, m_aggregateDeviceId, kAudioDevicePropertyStreamFormat, kAudioObjectPropertyScopeOutput, outputAsbd) &&
                 !isFloat32LinearPcm(outputAsbd))
             {
                 logMessage(LogLevel::Warning, "MacOSProcessTap", "Aggregate output stream format is not 32-bit float LinearPCM; aborting tap startup");
@@ -770,7 +775,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
                 return false;
             }
 
-            status = AudioDeviceCreateIOProcID(
+            status = m_api.AudioDeviceCreateIOProcID(
                 m_aggregateDeviceId,
                 &MacOSProcessTap::ioProc,
                 this,
@@ -788,7 +793,7 @@ MacOSProcessTap::startLocked(bool bMuteWhenTapped)
                 ? 0.0f
                 : m_targetVolume.load(std::memory_order_relaxed);
 
-            status = AudioDeviceStart(m_aggregateDeviceId, m_ioProcId);
+            status = m_api.AudioDeviceStart(m_aggregateDeviceId, m_ioProcId);
             if (status != noErr)
             {
                 logMessage(LogLevel::Error, "MacOSProcessTap", "AudioDeviceStart failed with OSStatus " + std::to_string(status));
@@ -816,19 +821,19 @@ MacOSProcessTap::stopLocked()
 
     if (m_bStarted && m_aggregateDeviceId != kAudioObjectUnknown && m_ioProcId != nullptr)
     {
-        (void)AudioDeviceStop(m_aggregateDeviceId, m_ioProcId);
+        (void)m_api.AudioDeviceStop(m_aggregateDeviceId, m_ioProcId);
         m_bStarted = false;
     }
 
     if (m_aggregateDeviceId != kAudioObjectUnknown && m_ioProcId != nullptr)
     {
-        (void)AudioDeviceDestroyIOProcID(m_aggregateDeviceId, m_ioProcId);
+        (void)m_api.AudioDeviceDestroyIOProcID(m_aggregateDeviceId, m_ioProcId);
         m_ioProcId = nullptr;
     }
 
     if (m_aggregateDeviceId != kAudioObjectUnknown)
     {
-        (void)AudioHardwareDestroyAggregateDevice(m_aggregateDeviceId);
+        (void)m_api.AudioHardwareDestroyAggregateDevice(m_aggregateDeviceId);
         m_aggregateDeviceId = kAudioObjectUnknown;
     }
 
@@ -836,7 +841,7 @@ MacOSProcessTap::stopLocked()
     {
         if (@available(macOS 14.2, *))
         {
-            (void)AudioHardwareDestroyProcessTap(m_tapId);
+            (void)m_api.AudioHardwareDestroyProcessTap(m_tapId);
         }
         m_tapId = kAudioObjectUnknown;
     }

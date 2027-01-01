@@ -6,6 +6,9 @@
 
 #pragma once
 
+/* ==== Application Includes =============================================== */
+#include "MacOSCoreAudioApi.h"
+
 /* ==== Standard Library Includes ========================================== */
 #include <atomic>
 #include <functional>
@@ -58,6 +61,7 @@ public: /* Factory */
      * @param onAuthorized    Optional callback invoked once TCC authorization is observed.
      * @param bMonitorOnly    When true, stays permanently in passive `CATapUnmuted` peak-metering
      *                        mode and never intercepts, mutes, or re-routes the process's audio.
+     * @param api              CoreAudio functions to call; must outlive the tap.
      * @return Running tap instance, or `nullptr` if process taps are unavailable or creation fails.
      */
     static std::unique_ptr<MacOSProcessTap> create(
@@ -67,7 +71,8 @@ public: /* Factory */
         float initialVolume = 1.0f,
         bool bInitialMuted = false,
         std::function<void()> onAuthorized = nullptr,
-        bool bMonitorOnly = false
+        bool bMonitorOnly = false,
+        const MacOSCoreAudioApi &api = MacOSCoreAudioApi::system()
     );
 
 public: /* Methods */
@@ -107,7 +112,8 @@ private: /* Methods */
         float initialVolume,
         bool bInitialMuted,
         std::function<void()> onAuthorized,
-        bool bMonitorOnly
+        bool bMonitorOnly,
+        const MacOSCoreAudioApi &api
     );
     bool startLocked(bool bMuteWhenTapped);
     void stopLocked();
@@ -137,6 +143,7 @@ private: /* Methods */
     ) noexcept;
 
 private: /* Members */
+    const MacOSCoreAudioApi &m_api;
     std::mutex m_lifecycleMutex;
     AudioObjectID m_processObjectId = kAudioObjectUnknown;
     AudioDeviceID m_targetDeviceId = kAudioObjectUnknown;

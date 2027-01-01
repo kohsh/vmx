@@ -111,6 +111,19 @@ digraph MacOSComposition {
 }
 @enddot
 
+### The CoreAudio Table (`MacOSCoreAudioApi`)
+
+The backend calls no CoreAudio function directly. It goes through `MacOSCoreAudioApi`, a table of
+function pointers named after the functions, as `LinuxPulseApi` does for libpulse.
+`MacOSVolumeMixer`, `MacOSAudioDevice`, `MacOSAudioSession` and `MacOSProcessTap::create()` take the
+table as their last parameter and hand it to the objects they create. The default is
+`MacOSCoreAudioApi::system()`, the system's own functions.
+
+- The table is held by reference, so it must outlive every object made with it.
+- A new CoreAudio call goes into `VMX_COREAUDIO_FUNCTIONS`, never straight into a class.
+- The two process tap functions are declared for Objective-C only and need macOS 14.2. The table
+  lists them by hand, and the system's versions check the macOS version.
+
 ---
 
 ## 2. CoreAudio HAL Event Delivery Without `CFRunLoop`

@@ -56,13 +56,15 @@ public: /* Methods */
      * @param targetDeviceUid Persistent UID of the output endpoint (for aggregate tap routing).
      * @param stateCache      Shared cache for restoring/persisting volume and mute settings.
      * @param volumeMemory    The app volumes kept across runs, or null when volume memory is off.
+     * @param api             CoreAudio functions to call; must outlive this object.
      */
     MacOSAudioSession(
         AudioObjectID processObjectId,
         AudioDeviceID targetDeviceId,
         const std::string &targetDeviceUid,
         std::shared_ptr<MacOSSessionStateCache> stateCache,
-        std::shared_ptr<VolumeMemory> volumeMemory = nullptr
+        std::shared_ptr<VolumeMemory> volumeMemory = nullptr,
+        const MacOSCoreAudioApi &api = MacOSCoreAudioApi::system()
     );
 
     /** @brief Returns the string session identifier (stringified `AudioObjectID`). */
@@ -94,6 +96,7 @@ private: /* Methods */
     void onPropertyChanged(UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses);
 
 private: /* Members */
+    const MacOSCoreAudioApi &m_api;
     std::recursive_mutex m_mutex;
     std::atomic<bool> m_bDestroyed{false};
     std::atomic<bool> m_bLoggedAuthorized{false};

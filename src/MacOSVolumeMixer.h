@@ -58,8 +58,12 @@ public: /* Methods */
     /**
      * @brief Initializes CoreAudio listeners, discovers output devices/processes, and starts paused peak sampling.
      * @param options With a `volumeMemoryFile`, sessions start at their app's remembered volume.
+     * @param api     CoreAudio functions to call; must outlive this object.
      */
-    explicit MacOSVolumeMixer(const VolumeMixerOptions &options = {});
+    explicit MacOSVolumeMixer(
+        const VolumeMixerOptions &options = {},
+        const MacOSCoreAudioApi &api = MacOSCoreAudioApi::system()
+    );
 
 public: /* Virtual Methods */
     /** @brief Stops peak sampling, unregisters HAL listeners, drains the GCD queue, and releases devices. */
@@ -81,6 +85,7 @@ private: /* Methods */
     void onProcessPropertyChanged(UInt32 numberAddresses, const AudioObjectPropertyAddress *addresses);
 
 private: /* Members */
+    const MacOSCoreAudioApi &m_api;
     std::mutex m_mutex;
     std::atomic<bool> m_bDestroyed{false};
     std::atomic<bool> m_bLoggedProcessListUnavailable{false};

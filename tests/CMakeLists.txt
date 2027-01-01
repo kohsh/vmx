@@ -22,6 +22,7 @@ add_executable(vmx_tests
     PeriodicWorkThreadTest.cpp
     SerialWorkerTest.cpp
     $<$<PLATFORM_ID:Windows>:WindowsNotificationClientTest.cpp>
+    $<$<PLATFORM_ID:Darwin>:MacOSCoreAudioApiTest.cpp>
     AudioDspTest.cpp
     AudioBufferViewTest.cpp
     CoreAudioBufferListTest.cpp

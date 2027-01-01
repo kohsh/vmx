@@ -102,7 +102,7 @@ digraph InternalOverview {
 | @ref public_api | **Public** (installed) | `include/vmx/` | `VolumeMixer`, `AudioDevice`, `AudioSession`, `PeakRate`, `VolumeMixerOptions`, `Log` | @ref internal_architecture |
 | @ref mock_api | **Public** (installed, `vmx::mock`) | `include/vmx/mock/`, `src/mock/` | `MockVolumeMixer`, `FakeVolumeMixer`, `FakeAudioDevice`, `FakeAudioSession` | @ref testing_and_ci |
 | @ref internal_core | **Internal** | `src/` | `NotificationDispatcher`, `detail` (`ObserverUtils`, `PeakRouter`, `PeakSink`), `PeriodicWorkThread`, `SerialWorker`, `dsp` (`AudioDsp`), `ProcessDeviceTracker`, `SessionStateCache`, `VolumeMemory` (`AppVolumeStore`, `AppVolumeKey`), `SystemSounds`, `MacOSProcessPolicy` | @ref internal_architecture |
-| @ref internal_macos | **Internal** | `src/MacOS*` | `MacOSVolumeMixer`, `MacOSAudioDevice`, `MacOSAudioSession`, `MacOSProcessTap`, `macos` (`MacOSCoreAudioUtils`) | @ref macos_architecture |
+| @ref internal_macos | **Internal** | `src/MacOS*` | `MacOSVolumeMixer`, `MacOSAudioDevice`, `MacOSAudioSession`, `MacOSProcessTap`, `MacOSCoreAudioApi`, `macos` (`MacOSCoreAudioUtils`) | @ref macos_architecture |
 | @ref internal_windows | **Internal** | `src/Windows*` | `WindowsVolumeMixer`, `WindowsAudioDevice`, `WindowsAudioSession`, COM callback adapters, `WindowsUtils` (`SmartComPtr`, `QueuedWorkThread`, `CoInitializer`) | @ref windows_architecture |
 | @ref internal_linux | **Internal** | `src/Linux*`, `src/Pulse*` | `LinuxVolumeMixer`, `LinuxAudioDevice`, `LinuxAudioSession`, `pulse` (`LinuxPulseApi`, `LinuxPulseClient`, `PulseObjectTracker`, `PulseStreamPolicy`, `PulseMeterBuffer`) | @ref linux_architecture |
 

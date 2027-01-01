@@ -28,14 +28,16 @@ MacOSAudioSession::MacOSAudioSession(
     AudioDeviceID targetDeviceId,
     const std::string &targetDeviceUid,
     std::shared_ptr<MacOSSessionStateCache> stateCache,
-    std::shared_ptr<VolumeMemory> volumeMemory
+    std::shared_ptr<VolumeMemory> volumeMemory,
+    const MacOSCoreAudioApi &api
 )
-  : m_processObjectId(processObjectId),
+  : m_api(api),
+    m_processObjectId(processObjectId),
     m_id(std::to_string(processObjectId)),
     m_stateCache(std::move(stateCache)),
     m_volumeMemory(std::move(volumeMemory))
 {
-    if (auto pid = macos::getPropertyData<pid_t>(m_processObjectId, kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal))
+    if (auto pid = macos::getPropertyData<pid_t>(m_api, m_processObjectId, kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal))
     {
         m_pid = *pid;
         if (m_pid > 0)
@@ -48,7 +50,7 @@ MacOSAudioSession::MacOSAudioSession(
         logMessage(LogLevel::Info, "MacOSAudioSession", "Could not resolve PID for audio process object " + m_id);
     }
 
-    if (auto bundleId = macos::getStringProperty(m_processObjectId, kAudioProcessPropertyBundleID, kAudioObjectPropertyScopeGlobal))
+    if (auto bundleId = macos::getStringProperty(m_api, m_processObjectId, kAudioProcessPropertyBundleID, kAudioObjectPropertyScopeGlobal))
     {
         m_bundleId = *bundleId;
     }
@@ -137,7 +139,9 @@ MacOSAudioSession::MacOSAudioSession(
         targetDeviceUid,
         initialSettings.volume,
         initialSettings.bMuted,
-        [this]() { onTapAuthorized(); }
+        [this]() { onTapAuthorized(); },
+        /*bMonitorOnly=*/false,
+        m_api
     );
     if (!m_processTap || !m_processTap->isActive())
     {
@@ -192,9 +196,9 @@ MacOSAudioSession::MacOSAudioSession(
 
     for (const auto &address : stateAddresses)
     {
-        if (AudioObjectHasProperty(m_processObjectId, &address))
+        if (m_api.AudioObjectHasProperty(m_processObjectId, &address))
         {
-            const OSStatus status = AudioObjectAddPropertyListenerBlock(
+            const OSStatus status = m_api.AudioObjectAddPropertyListenerBlock(
                 m_processObjectId, &address, m_listenerQueue, m_propertyListenerBlock);
             if (status == noErr)
             {
@@ -216,7 +220,7 @@ MacOSAudioSession::~MacOSAudioSession()
 
     for (const auto &address : m_registeredListeners)
     {
-        (void)AudioObjectRemovePropertyListenerBlock(m_processObjectId, &address, m_listenerQueue, m_propertyListenerBlock);
+        (void)m_api.AudioObjectRemovePropertyListenerBlock(m_processObjectId, &address, m_listenerQueue, m_propertyListenerBlock);
     }
     m_registeredListeners.clear();
 
@@ -367,13 +371,13 @@ void
 MacOSAudioSession::refreshState()
 {
     LOCK_GUARD(m_mutex);
-    if (auto isRunningOut = macos::getPropertyData<UInt32>(m_processObjectId, kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal))
+    if (auto isRunningOut = macos::getPropertyData<UInt32>(m_api, m_processObjectId, kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal))
     {
         m_bLoggedUnknownState.store(false, std::memory_order_relaxed);
         updateState(*isRunningOut != 0 ? State::Active : State::Inactive);
         return;
     }
-    if (auto isRunning = macos::getPropertyData<UInt32>(m_processObjectId, kAudioProcessPropertyIsRunning, kAudioObjectPropertyScopeGlobal))
+    if (auto isRunning = macos::getPropertyData<UInt32>(m_api, m_processObjectId, kAudioProcessPropertyIsRunning, kAudioObjectPropertyScopeGlobal))
     {
         m_bLoggedUnknownState.store(false, std::memory_order_relaxed);
         updateState(*isRunning != 0 ? State::Active : State::Inactive);
