@@ -31,6 +31,7 @@ WindowsAudioDevice::WindowsAudioDevice
     DWORD             state;
     LPWSTR            deviceId = nullptr;
     void*             ptr = nullptr;
+    ScopeGuard        unregisterOnThrow([this]() { unregisterCallbacks(); });
 
     ptr = nullptr;
     hr = m_pMMDevice->Activate(
@@ -137,9 +138,17 @@ WindowsAudioDevice::WindowsAudioDevice
         auto pListener = SmartComPtr<CAudioSessionLifetimeObserver>(new CAudioSessionLifetimeObserver(*this, pWindowsAudioSession->getId(), pSessionControl), false);
         m_audioSessionLifetimeObservers.insert({pWindowsAudioSession->getId(), std::move(pListener)});
     }
+
+    unregisterOnThrow.dismiss();
 }
 
 WindowsAudioDevice::~WindowsAudioDevice()
+{
+    unregisterCallbacks();
+}
+
+void
+WindowsAudioDevice::unregisterCallbacks() noexcept
 {
     if (m_bAudioEndpointVolumeCallbackRegistered)
     {

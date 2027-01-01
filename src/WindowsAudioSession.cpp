@@ -90,6 +90,7 @@ WindowsAudioSession::WindowsAudioSession
     float               peak;
     void*               ptr = nullptr;
     LPWSTR              wstring = nullptr;
+    ScopeGuard          unregisterOnThrow([this]() { unregisterCallbacks(); });
 
     ptr = nullptr;
     hr = m_pAudioSessionControl->QueryInterface(
@@ -173,13 +174,22 @@ WindowsAudioSession::WindowsAudioSession
     CHECK_HRESULT(hr);
     updatePeakSample(peak);
     updateControlCapability(ControlCapability::Full);
+
+    unregisterOnThrow.dismiss();
 }
 
 WindowsAudioSession::~WindowsAudioSession()
 {
+    unregisterCallbacks();
+}
+
+void
+WindowsAudioSession::unregisterCallbacks() noexcept
+{
     if (m_bAudioSessionEventsRegistered)
     {
         (void)m_pAudioSessionControl->UnregisterAudioSessionNotification(m_pAudioSessionEvents.get());
+        m_bAudioSessionEventsRegistered = false;
     }
 }
 
