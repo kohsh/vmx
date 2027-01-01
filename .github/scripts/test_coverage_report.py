@@ -6,6 +6,7 @@ and the placeholder page is written."""
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -80,6 +81,33 @@ class MakeRelativeTest(unittest.TestCase):
         xml = cobertura(["."], ["src/a.c", "src/drv/tests/t.c", "lib/src/b.c"])
         kept, files, _ = self.rewrite(xml, "/w", exclude=["src/.*/tests/"])
         self.assertEqual((kept, files), (1, ["src/a.c"]))
+
+    def test_code_lines_drop_what_gcov_does_not_count(self) -> None:
+        xml = (
+            '<?xml version="1.0"?><coverage><sources><source>.</source></sources><packages><package name="p"><classes>'
+            '<class name="a" filename="src/a.h"><lines><line number="3" hits="0"/><line number="4" hits="2"/>'
+            '<line number="9" hits="0"/></lines></class>'
+            '<class name="b" filename="src/b_windows.cpp"><lines><line number="1" hits="0"/></lines></class>'
+            "</classes></package></packages></coverage>"
+        )
+        code = {"src/a.h": {4, 9}}
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / "in.xml", Path(tmp) / "out.xml"
+            src.write_text(xml, encoding="utf-8")
+            coverage_report.make_relative(src, dst, "/w", ["src/"], [], ".", code)
+            lines = {
+                c.get("filename"): [int(ln.get("number")) for ln in c.iter("line")]
+                for c in ET.parse(dst).getroot().iter("class")
+            }
+        self.assertEqual(lines, {"src/a.h": [4, 9], "src/b_windows.cpp": [1]})
+
+    def test_code_lines_read_gcovr_json(self) -> None:
+        trace = {"files": [{"file": "src/a.c", "lines": [
+            {"line_number": 2, "count": 1}, {"line_number": 5, "count": 0, "gcovr/noncode": True}]}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "t.json"
+            path.write_text(json.dumps(trace), encoding="utf-8")
+            self.assertEqual(coverage_report.code_lines([path, path]), {"src/a.c": {2}})
 
 class CommandLineTest(unittest.TestCase):
     def test_nothing_kept_is_an_error(self) -> None:

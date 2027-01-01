@@ -190,14 +190,21 @@ jobs:
         run: |
           shopt -s nullglob
           args=()
+          code=()
           platforms=()
           for f in cov/coverage-linux.json cov/coverage-macos.json; do
-            [[ -f "$f" ]] && args+=( --json-add-tracefile "$f" ) && platforms+=( "$(basename "$f" .json | sed 's/coverage-//')" )
+            if [[ -f "$f" ]]; then
+              args+=( --json-add-tracefile "$f" )
+              code+=( --code-lines "$f" )
+              platforms+=( "$(basename "$f" .json | sed 's/coverage-//')" )
+            fi
           done
           if [[ -f cov/coverage-windows.xml ]]; then
             # gcovr joins each Cobertura path to its source folder: this checkout.
+            # Where gcov measured a file too, its idea of which lines are code
+            # wins: MSVC also counts braces and declarations.
             python .github/scripts/coverage_report.py relative cov/coverage-windows.xml cov/windows.xml \
-              --root "$PWD" $(printf -- '--include %s ' $COVERAGE_INCLUDE) --source "$PWD"
+              --root "$PWD" $(printf -- '--include %s ' $COVERAGE_INCLUDE) --source "$PWD" "${code[@]}"
             args+=( --cobertura-add-tracefile cov/windows.xml )
             platforms+=( windows )
           fi
@@ -210,7 +217,10 @@ jobs:
             echo "::warning::The report has only: $names"
           fi
           mkdir -p build/coverage
-          python -m gcovr --root . "${args[@]}" \
+          # --merge-lines: a line is one line, however many copies of it were
+          # compiled (an inline function in each file that includes it, each
+          # template instance); without it each copy counts on its own.
+          python -m gcovr --root . "${args[@]}" --merge-lines \
             --html-nested build/coverage/index.html \
             --html-theme github.green \
             --html-title "VMX: test coverage ($names, ${GITHUB_SHA::7})" \

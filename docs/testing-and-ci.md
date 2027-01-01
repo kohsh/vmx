@@ -370,7 +370,7 @@ Locally, on Linux or macOS with gcovr (`python3 -m pip install gcovr`):
 
 ```bash
 cmake --preset coverage && cmake --build --preset coverage && ctest --preset coverage
-gcovr --root . --filter src/ --filter include/ --html-nested build/coverage/html/index.html build/coverage
+gcovr --root . --filter src/ --filter include/ --merge-lines --html-nested build/coverage/html/index.html build/coverage
 ```
 
 On macOS add `--gcov-executable "xcrun llvm-cov gcov"`.
