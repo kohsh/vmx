@@ -54,6 +54,15 @@ public: /* Methods */
     /** @brief Initializes COM, enumerates active render endpoints, and registers endpoint notifications. */
     WindowsVolumeMixer();
 
+    /**
+     * @brief Works as `WindowsVolumeMixer()`, on @p pEnumerator instead of the system's.
+     *
+     * The seam the tests use: everything the mixer reaches (devices, sessions, volumes, meters,
+     * notifications) comes from the enumerator, so a fake one drives the whole backend. The
+     * mixer holds its own reference to @p pEnumerator.
+     */
+    explicit WindowsVolumeMixer(IMMDeviceEnumerator *pEnumerator);
+
 public: /* Virtual Methods */
     /** @brief Stops peak polling, unregisters endpoint notifications, and releases COM interfaces. */
     virtual ~WindowsVolumeMixer();
@@ -63,6 +72,9 @@ protected: /* Virtual Methods */
     virtual void setPeakSamplingPeriod(std::chrono::milliseconds period) override;
 
 private: /* Methods */
+    /** @brief Common constructor: @p makeEnumerator runs after COM is initialized. */
+    explicit WindowsVolumeMixer(const std::function<SmartComPtr<IMMDeviceEnumerator>()> &makeEnumerator);
+
     std::string queryDefaultRenderDeviceId();
     void tryAddRenderDevice(LPCWSTR pwstrDeviceId);
     void peakSample();

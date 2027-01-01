@@ -6,6 +6,7 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -15,6 +16,29 @@ namespace vmx
 
 /* ==== WindowsVolumeMixer Class =========================================== */
 WindowsVolumeMixer::WindowsVolumeMixer()
+  : WindowsVolumeMixer([]() {
+        void *ptr = nullptr;
+        HRESULT hr = CoCreateInstance(
+            __uuidof(MMDeviceEnumerator),
+            nullptr,
+            CLSCTX_ALL,
+            __uuidof(IMMDeviceEnumerator),
+            &ptr);
+        SmartComPtr<IMMDeviceEnumerator> pEnumerator{ static_cast<IMMDeviceEnumerator*>(ptr), false };
+        CHECK_HRESULT(hr);
+        return pEnumerator;
+    })
+{
+}
+
+WindowsVolumeMixer::WindowsVolumeMixer(IMMDeviceEnumerator *pEnumerator)
+  : WindowsVolumeMixer([pEnumerator]() {
+        return SmartComPtr<IMMDeviceEnumerator>{ pEnumerator, true };
+    })
+{
+}
+
+WindowsVolumeMixer::WindowsVolumeMixer(const std::function<SmartComPtr<IMMDeviceEnumerator>()> &makeEnumerator)
   : m_pMMNotificationClient{ new CMMNotificationClient(*this), false },
     m_peakSamplingThread([this](){ peakSample(); }, std::chrono::milliseconds(0)),
     m_deviceEvents("WindowsVolumeMixer", [](const std::function<void()> &loop) {
@@ -28,15 +52,11 @@ WindowsVolumeMixer::WindowsVolumeMixer()
     LPWSTR  wstring = nullptr;
     std::string defaultDeviceID;
 
-    ptr = nullptr;
-    hr = CoCreateInstance(
-        __uuidof(MMDeviceEnumerator),
-        nullptr,
-        CLSCTX_ALL,
-        __uuidof(IMMDeviceEnumerator),
-        &ptr);
-    m_pMMDeviceEnumerator = { (IMMDeviceEnumerator*)ptr, false };
-    CHECK_HRESULT(hr);
+    m_pMMDeviceEnumerator = makeEnumerator();
+    if (!m_pMMDeviceEnumerator.get())
+    {
+        throw std::invalid_argument("WindowsVolumeMixer: no device enumerator");
+    }
 
     ptr = nullptr;
     hr = m_pMMDeviceEnumerator->EnumAudioEndpoints(

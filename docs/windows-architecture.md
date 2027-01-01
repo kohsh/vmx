@@ -289,6 +289,14 @@ or Win32 kernel handle leaks across early returns or thrown exceptions:
   - Runtime controls (`changeVolume()`, `changeMute()`) **never throw**: they log the failing
     `HRESULT` via `vmx::logMessage(LogLevel::Error, ...)` and return `false`.
 
+### Where the COM Objects Come From
+
+Only `WindowsVolumeMixer` creates a COM object of its own: the `IMMDeviceEnumerator`, with
+`CoCreateInstance`. Every other object (devices, endpoint volumes, meters, session managers,
+sessions) is reached from it, and `WindowsAudioDevice` and `WindowsAudioSession` take theirs in
+their constructors. `WindowsVolumeMixer(IMMDeviceEnumerator*)` takes the enumerator instead, so a
+test can hand it a fake one and drive the whole backend without an audio device.
+
 ### COM ABI Exception Firewall
 C++ exceptions must never unwind across a COM vtable boundary into Windows Audio Service RPC/COM
 threads. Every callback override across all five COM adapter classes (`CMMNotificationClient`,
