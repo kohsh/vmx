@@ -4,6 +4,7 @@
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
+#include <cmath>
 #include <exception>
 #include <utility>
 #include <vector>
@@ -174,6 +175,11 @@ WindowsAudioDevice::changeVolume
     {
         logMessage(LogLevel::Info, "WindowsAudioDevice",
             std::format("Cannot change volume for device '{}': endpoint volume interface unavailable", m_id));
+        return false;
+    }
+
+    if (!std::isfinite(volume))
+    {
         return false;
     }
 

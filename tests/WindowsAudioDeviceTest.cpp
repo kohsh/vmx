@@ -4,6 +4,7 @@
 #include "WindowsFakeAudio.h"
 
 /* ==== Standard Library Includes ========================================== */
+#include <limits>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -457,5 +458,26 @@ TEST(WindowsAudioDeviceTest, ConstructorThrowsAndReleasesComObjectsOnEveryHresul
         EXPECT_TRUE(fakeDev->allRefCountsAtBaseline());
         // A constructor that throws never runs the destructor: it must unregister itself.
         EXPECT_TRUE(fakeDev->allCallbacksUnregistered());
+    }
+}
+
+/* ==== Non-Finite Volumes ================================================== */
+
+TEST(WindowsAudioDeviceTest, ChangeVolumeIgnoresValuesThatAreNotFinite)
+{
+    auto fakeDev = makeFake<FakeDevice>(L"dev-nan", L"Speakers");
+    {
+        WindowsAudioDevice device(fakeDev.get(), false);
+        ASSERT_TRUE(device.changeVolume(0.5f));
+
+        for (float volume : { std::numeric_limits<float>::quiet_NaN(),
+                              std::numeric_limits<float>::infinity(),
+                              -std::numeric_limits<float>::infinity() })
+        {
+            SCOPED_TRACE(volume);
+            EXPECT_FALSE(device.changeVolume(volume));
+            EXPECT_FLOAT_EQ(fakeDev->endpointVolume()->volume(), 0.5f);
+            EXPECT_FLOAT_EQ(device.getVolume(), 0.5f);
+        }
     }
 }

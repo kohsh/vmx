@@ -6,6 +6,7 @@
 
 /* ==== Standard Library Includes ========================================== */
 #include <algorithm>
+#include <cmath>
 #include <exception>
 #include <iterator>
 #include <vector>
@@ -204,6 +205,11 @@ WindowsAudioSession::changeVolume
     {
         logMessage(LogLevel::Info, "WindowsAudioSession",
             std::format("Cannot change volume for session '{}': simple audio volume interface unavailable", m_id));
+        return false;
+    }
+
+    if (!std::isfinite(volume))
+    {
         return false;
     }
 
