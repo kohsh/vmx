@@ -237,6 +237,39 @@ private:
 };
 
 /**
+ * @brief Runs a function when it leaves scope, unless dismissed.
+ * @ingroup internal_windows
+ *
+ * The constructors register COM callbacks, then go on making calls that can throw. A
+ * constructor that throws never runs its destructor, so each holds one of these to unregister
+ * what it registered, and dismisses it once it is complete.
+ */
+class ScopeGuard
+{
+public:
+    /** @brief Runs @p onExit at the end of the scope. */
+    explicit ScopeGuard(std::function<void()> onExit) : m_onExit(std::move(onExit)) {}
+
+    /** @brief Runs the function, unless `dismiss()` was called. */
+    ~ScopeGuard()
+    {
+        if (m_onExit)
+        {
+            m_onExit();
+        }
+    }
+
+    /** @brief Keeps the function from running. */
+    void dismiss() { m_onExit = nullptr; }
+
+    ScopeGuard(const ScopeGuard&) = delete;
+    ScopeGuard& operator=(const ScopeGuard&) = delete;
+
+private:
+    std::function<void()> m_onExit;
+};
+
+/**
  * @brief RAII wrapper initializing and clearing a Win32 `PROPVARIANT`.
  * @ingroup internal_windows
  */

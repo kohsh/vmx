@@ -71,6 +71,8 @@ public: /* Virtual Methods */
     virtual bool changeMute(bool bMute) override;
 
 private: /* Methods */
+    /** @brief Unregisters the COM callbacks registered so far; the destructor, and a constructor that throws. */
+    void unregisterCallbacks() noexcept;
     void markSessionForDeletion(const std::string &audioSessionId);
     void killSession(const std::string &sessionId);
     void peakSample();

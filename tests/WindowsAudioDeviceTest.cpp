@@ -452,7 +452,10 @@ TEST(WindowsAudioDeviceTest, ConstructorThrowsAndReleasesComObjectsOnEveryHresul
         if (fakeSess)
         {
             EXPECT_EQ(fakeSess->refCount(), sessStartRef);
+            EXPECT_TRUE(fakeSess->allCallbacksUnregistered());
         }
         EXPECT_TRUE(fakeDev->allRefCountsAtBaseline());
+        // A constructor that throws never runs the destructor: it must unregister itself.
+        EXPECT_TRUE(fakeDev->allCallbacksUnregistered());
     }
 }

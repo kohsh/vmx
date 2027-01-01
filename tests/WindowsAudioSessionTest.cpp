@@ -460,5 +460,7 @@ TEST(WindowsAudioSessionTest, ConstructorThrowsAndReleasesComObjectsOnEveryHresu
         EXPECT_THROW((void)WindowsAudioSession(fakeControl.get()), std::runtime_error);
         EXPECT_EQ(fakeControl->refCount(), startRef);
         EXPECT_TRUE(fakeControl->allRefCountsAtBaseline());
+        // A constructor that throws never runs the destructor: it must unregister itself.
+        EXPECT_TRUE(fakeControl->allCallbacksUnregistered());
     }
 }
