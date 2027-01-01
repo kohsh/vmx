@@ -8,12 +8,14 @@
 
 /* ==== Application Includes =============================================== */
 #include "PeriodicWorkThread.h"
+#include "SerialWorker.h"
 #include "WindowsAudioDevice.h"
 #include "WindowsUtils.h"
 #include <vmx/VolumeMixer.h>
 
 /* ==== Standard Library Includes ========================================== */
 #include <chrono>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -37,6 +39,12 @@ class CMMNotificationClient;
  *   `eConsole`, tolerating `E_NOTFOUND` cleanly on headless systems with no active outputs.
  * - **Out-of-lock construction & destruction**: Builds new `WindowsAudioDevice` instances and
  *   destroys removed/duplicate devices outside `m_mutex` to prevent COM lock inversions.
+ * - **Nothing on the notification thread**: `CMMNotificationClient` only copies each event and
+ *   queues it on `m_deviceEvents`, whose thread does the work. Windows' notification thread
+ *   must not block: releasing a removed endpoint's audio objects there waits for the callback
+ *   itself to end (`UnregisterMediaCallback` waits for the notification in progress), which
+ *   deadlocked the callback and, through the enumerator's lock, the next
+ *   `UnregisterEndpointNotificationCallback`.
  *
  * @see @ref windows_architecture
  */
@@ -59,6 +67,16 @@ private: /* Methods */
     void tryAddRenderDevice(LPCWSTR pwstrDeviceId);
     void peakSample();
 
+    /**
+     * @name Endpoint events, on `m_deviceEvents`' thread
+     * @{
+     */
+    void handleDefaultDeviceChanged(const std::wstring &deviceId);
+    void handleDeviceRemoved(const std::wstring &deviceId);
+    void handleDeviceStateChanged(const std::wstring &deviceId, DWORD newState);
+    void handleDeviceNameChanged(const std::wstring &deviceId);
+    /** @} */
+
 private: /* Members */
     CoInitializer m_coInitializer{};
     std::mutex m_mutex;
@@ -68,9 +86,12 @@ private: /* Members */
     bool m_bNotificationClientRegistered = false;
     std::map<std::string /*audioDeviceId*/, std::shared_ptr<WindowsAudioDevice>> m_audioDevicesMirror;
     PeriodicWorkThread m_peakSamplingThread;
+    // Last: stopped first, before what its tasks use.
+    SerialWorker m_deviceEvents;
 
 public: /* Friends */
     friend class CMMNotificationClient;
+    friend struct WindowsVolumeMixerTestAccess;
 };
 
 /**
@@ -96,6 +117,9 @@ public: /* Methods */
     virtual HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR pwstrDeviceId, DWORD dwNewState) override;
     virtual HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR pwstrDeviceId, const PROPERTYKEY key) override;
     /** @} */
+
+private: /* Methods */
+    HRESULT post(std::function<void()> task);
 
 private: /* Members */
     LONG m_ref;
