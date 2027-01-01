@@ -181,6 +181,7 @@ per-test timeout. The downstream install test is labeled `packaging` with a 120-
 | `release` | Release | ON | ON | OFF | ON | None |
 | `asan` | Debug | OFF | ON | OFF | OFF | `-fsanitize=address,undefined -fno-omit-frame-pointer -g` |
 | `tsan` | Debug | OFF | ON | OFF | OFF | `-fsanitize=thread -fno-omit-frame-pointer -g` |
+| `coverage` | Debug | OFF | ON | OFF | OFF | `--coverage -O0 -g` (GCC or Clang; read by gcovr, see Weekly Code Coverage) |
 | `fuzz` | RelWithDebInfo | OFF | OFF | ON | OFF | Clang (`clang` on Linux, Homebrew LLVM on macOS) + `-fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined` |
 
 ```sh
@@ -344,6 +345,35 @@ Triggered weekly (`cron: '0 3 * * 0'`) and manually (`workflow_dispatch`) on `ub
   artifact on failure.
 - Runs that hour in 10-minute slices. AddressSanitizer keeps a few hundred bytes for every thread
   ever started, so one long run of a target that starts threads runs out of memory without a leak.
+
+### Weekly Code Coverage (`.github/workflows/coverage.yml`)
+Triggered weekly (`cron: '17 6 * * 1'`) and manually (`workflow_dispatch`, or
+`gh workflow run coverage.yml -R kohsh/vmx`); never on every commit. A pull request runs it only
+when it changes the coverage workflow or its helper, and then publishes nothing. The report is at
+**[kohsh.github.io/vmx/coverage](https://kohsh.github.io/vmx/coverage/)**.
+
+- **Linux** (`ubuntu-latest`, with PipeWire and PulseAudio for the `LinuxBackend.*` tests) and
+  **macOS** (`macos-latest`) build the `coverage` preset (GCC or Apple Clang with `--coverage`),
+  run every test, and read the result with gcovr into JSON.
+- **Windows** (`windows-latest`) builds the `dev` preset with MSVC and runs the tests under
+  OpenCppCoverage; `.github/scripts/coverage_report.py` makes its Cobertura paths relative to the
+  repository (its unit tests, `.github/scripts/test_coverage_report.py`, run first in the report job).
+- A last job merges them with gcovr into one HTML report of `src/` and `include/`: a line counts
+  as covered if a test ran it on any platform, so each backend is measured where it builds. The
+  source pages have syntax highlighting, covered lines in green and missed ones in red. The title
+  names the platforms and the commit; a platform whose tests fail still adds its coverage, and the
+  run fails. The `coverage-html` artifact (the HTML, `coverage.xml` and `summary.json`) is kept 90 days.
+- A run on `main` then deploys the docs: `docs.yml` copies the newest report to `coverage/` on every
+  deploy (a placeholder page before the first one).
+
+Locally, on Linux or macOS with gcovr (`python3 -m pip install gcovr`):
+
+```bash
+cmake --preset coverage && cmake --build --preset coverage && ctest --preset coverage
+gcovr --root . --filter src/ --filter include/ --html-nested build/coverage/html/index.html build/coverage
+```
+
+On macOS add `--gcov-executable "xcrun llvm-cov gcov"`.
 
 ### Rerunning Jobs That Never Started (`.github/workflows/rerun-unacquired.yml`)
 When GitHub runs short of macOS arm64 runners it cancels a queued job after about 15 minutes

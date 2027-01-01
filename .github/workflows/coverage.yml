@@ -1,0 +1,238 @@
+name: Coverage
+
+# Line coverage of the tests on Linux, macOS and Windows, merged into one report
+# and published on the docs site at coverage/ (docs/testing-and-ci.md).
+# Weekly and by hand, never on every commit: a pull request runs it only when it
+# changes the coverage tooling itself, and then publishes nothing.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays, 06:17 UTC (Embr at 07:17, VMX Deck at 08:17)
+  workflow_dispatch:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - .github/workflows/coverage.yml
+      - .github/scripts/coverage_report.py
+      - .github/scripts/test_coverage_report.py
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  GCOVR_VERSION: "8.9"
+  # The code the report covers, as repository-relative prefixes (space-separated).
+  # Only files a build compiles appear; tests and fetched dependencies never do.
+  COVERAGE_INCLUDE: src/ include/
+
+jobs:
+  # Linux and macOS: GCC or Apple Clang with --coverage (the coverage preset),
+  # read by gcovr into JSON with repository-relative paths.
+  gcov:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-latest
+            gcov: gcov
+          - platform: macos
+            os: macos-latest
+            gcov: xcrun llvm-cov gcov
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install gcovr
+        run: python -m pip install "gcovr==$GCOVR_VERSION"
+
+      # libpulse's headers, and the sound servers the Linux backend's tests
+      # (LinuxBackend.pipewire, LinuxBackend.pulseaudio) run against.
+      - name: Install the Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq || echo "::warning::apt-get update failed; installing from the cached package lists"
+          sudo apt-get install -y -qq --no-install-recommends libpulse-dev \
+            pulseaudio pulseaudio-utils pipewire pipewire-bin pipewire-pulse wireplumber dbus
+
+      - name: Build (coverage)
+        run: |
+          cmake --preset coverage
+          cmake --build --preset coverage
+
+      # A failing test still leaves its coverage: collect it, then fail the job.
+      - name: Test (coverage)
+        id: test
+        run: ctest --preset coverage || echo "failed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Collect
+        run: >
+          python -m gcovr --root . $(printf -- '--filter %s ' $COVERAGE_INCLUDE)
+          --gcov-executable "${{ matrix.gcov }}"
+          --json "coverage-${{ matrix.platform }}.json" --txt-summary
+          build/coverage
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.platform }}
+          path: coverage-${{ matrix.platform }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Fail if a test failed
+        if: steps.test.outputs.failed == 'true'
+        run: |
+          echo "::error::A test failed in the coverage build; its coverage is in the report"
+          exit 1
+
+  # Windows: an MSVC Debug build (the dev preset) run under OpenCppCoverage,
+  # whose Cobertura output gets repository-relative paths.
+  windows:
+    name: windows
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install OpenCppCoverage
+        shell: pwsh
+        run: |
+          choco install opencppcoverage --version 0.9.9.0 -y --no-progress
+          Add-Content $env:GITHUB_PATH "$env:ProgramFiles\OpenCppCoverage"
+
+      - name: Build (dev)
+        shell: bash
+        run: |
+          cmake --preset dev -DVMX_BUILD_EXAMPLES=OFF
+          cmake --build --preset dev --config Debug
+
+      # Only the build's own modules are instrumented (not ctest, Python or the
+      # runtime), and only sources under the checkout are reported.
+      - name: Test under OpenCppCoverage (dev)
+        id: test
+        shell: pwsh
+        run: |
+          $root = "$env:GITHUB_WORKSPACE"
+          OpenCppCoverage.exe --quiet --cover_children `
+            --modules "$root\build" --sources "$root\src" --sources "$root\include" `
+            --export_type "cobertura:coverage-windows-raw.xml" `
+            -- ctest --test-dir build/dev -C Debug --output-on-failure
+          if ($LASTEXITCODE -ne 0) { Add-Content $env:GITHUB_OUTPUT "failed=true" }
+          exit 0
+
+      - name: Collect
+        shell: bash
+        run: >
+          python .github/scripts/coverage_report.py relative
+          coverage-windows-raw.xml coverage-windows.xml
+          --root "$GITHUB_WORKSPACE" $(printf -- '--include %s ' $COVERAGE_INCLUDE)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-windows
+          path: coverage-windows.xml
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Fail if a test failed
+        if: steps.test.outputs.failed == 'true'
+        shell: bash
+        run: |
+          echo "::error::A test failed under OpenCppCoverage; its coverage is in the report"
+          exit 1
+
+  # One report from every platform that produced results: a line is covered if
+  # a test ran it anywhere. Runs even when a platform failed, and says which
+  # ones it has.
+  report:
+    name: merged report
+    needs: [ gcov, windows ]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install gcovr
+        run: python -m pip install "gcovr==$GCOVR_VERSION"
+
+      - name: Test the helpers
+        run: python -B .github/scripts/test_coverage_report.py
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          path: cov
+          merge-multiple: true
+
+      - name: Merge
+        run: |
+          shopt -s nullglob
+          args=()
+          platforms=()
+          for f in cov/coverage-linux.json cov/coverage-macos.json; do
+            [[ -f "$f" ]] && args+=( --json-add-tracefile "$f" ) && platforms+=( "$(basename "$f" .json | sed 's/coverage-//')" )
+          done
+          if [[ -f cov/coverage-windows.xml ]]; then
+            # gcovr joins each Cobertura path to its source folder: this checkout.
+            python .github/scripts/coverage_report.py relative cov/coverage-windows.xml cov/windows.xml \
+              --root "$PWD" $(printf -- '--include %s ' $COVERAGE_INCLUDE) --source "$PWD"
+            args+=( --cobertura-add-tracefile cov/windows.xml )
+            platforms+=( windows )
+          fi
+          if (( ${#platforms[@]} == 0 )); then
+            echo "::error::No platform produced coverage"
+            exit 1
+          fi
+          names=$(printf '%s\n' "${platforms[@]}" | sed 's/linux/Linux/; s/macos/macOS/; s/windows/Windows/' | paste -sd, - | sed 's/,/, /g')
+          if (( ${#platforms[@]} < 3 )); then
+            echo "::warning::The report has only: $names"
+          fi
+          mkdir -p build/coverage
+          python -m gcovr --root . "${args[@]}" \
+            --html-nested build/coverage/index.html \
+            --html-theme github.green \
+            --html-title "VMX: test coverage ($names, ${GITHUB_SHA::7})" \
+            --cobertura build/coverage/coverage.xml \
+            --json-summary-pretty --json-summary build/coverage/summary.json \
+            --markdown-summary "$GITHUB_STEP_SUMMARY" \
+            --txt-summary
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-html
+          path: build/coverage
+          if-no-files-found: error
+          retention-days: 90
+
+  # The docs site picks up the newest report whenever it deploys; this deploys
+  # it now. Only from main: a pull request's report stays an artifact.
+  publish:
+    name: publish on the docs site
+    needs: report
+    if: ${{ !cancelled() && needs.report.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Deploy the docs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run docs.yml -R "$GITHUB_REPOSITORY" --ref main

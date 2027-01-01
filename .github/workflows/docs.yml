@@ -11,6 +11,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read # the newest coverage report, from the Coverage workflow
 
 concurrency:
   group: pages
@@ -52,6 +53,31 @@ jobs:
           test -f build/docs/html/internal/group__internal__impl.html
           python3 .github/scripts/check_licensing.py --repo . --docs build/docs/html
           touch build/docs/html/.nojekyll
+
+      # The newest report the weekly Coverage workflow made on main, at
+      # coverage/; a placeholder page until there is one. A run that failed on
+      # one platform still counts: its report says which platforms it has.
+      - name: Add the newest coverage report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dest=build/docs/html/coverage
+          run=""
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/coverage.yml/runs?branch=main&status=completed&per_page=20" \
+                        -q '.workflow_runs[] | select(.event != "pull_request") | .id' 2>/dev/null); do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" \
+                 -q '.artifacts[] | select(.name == "coverage-html" and (.expired | not)) | .id' | grep -q .; then
+              run=$id
+              break
+            fi
+          done
+          if [[ -n "$run" ]] && gh run download "$run" -R "$GITHUB_REPOSITORY" -n coverage-html -D "$dest"; then
+            echo "Coverage report from run $run"
+          else
+            echo "No coverage report yet: adding the placeholder"
+            python3 .github/scripts/coverage_report.py placeholder "$dest" --title "VMX: test coverage"
+          fi
+          test -f "$dest/index.html"
 
       - name: Configure GitHub Pages
         if: github.event_name != 'pull_request'
