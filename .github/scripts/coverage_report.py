@@ -7,19 +7,24 @@ merges them into one HTML report. Two things it needs help with:
   relative   OpenCppCoverage (Windows) writes Cobertura XML with absolute paths
              (D:\\a\\repo\\repo\\src\\x.cpp) and covers every file a module
              touched. This rewrites each path relative to the checkout, with
-             forward slashes, and keeps only the files under --include.
+             forward slashes, and keeps only the files under --include. With
+             --code-lines (gcovr JSON from the other platforms), a file those
+             measured keeps only the lines they count as code: MSVC also counts
+             braces and declarations, which would show as missed lines.
 
   placeholder
              Writes the page the docs site serves at coverage/ until the first
              report exists.
 
   python3 .github/scripts/coverage_report.py relative IN.xml OUT.xml --root DIR --include src/ [--exclude P] [--source DIR]
+                                               [--code-lines JSON ...]
   python3 .github/scripts/coverage_report.py placeholder DIR
 """
 from __future__ import annotations
 
 import argparse
 import html
+import json
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -57,9 +62,28 @@ def keep(rel: str, include: list[str], exclude: list[str]) -> bool:
     return any(re.match(p, rel) for p in include) and not any(re.match(p, rel) for p in exclude)
 
 
-def make_relative(src: Path, dst: Path, root: str, include: list[str], exclude: list[str], source_dir: str = ".") -> int:
+def code_lines(tracefiles: list[Path]) -> dict[str, set[int]]:
+    """The lines gcov counts as code in each file of gcovr JSON tracefiles."""
+    lines: dict[str, set[int]] = {}
+    for tracefile in tracefiles:
+        for entry in json.loads(tracefile.read_text(encoding="utf-8"))["files"]:
+            known = lines.setdefault(entry["file"], set())
+            known.update(ln["line_number"] for ln in entry["lines"] if not ln.get("gcovr/noncode"))
+    return lines
+
+
+def make_relative(
+    src: Path,
+    dst: Path,
+    root: str,
+    include: list[str],
+    exclude: list[str],
+    source_dir: str = ".",
+    code: dict[str, set[int]] | None = None,
+) -> int:
     """Rewrites a Cobertura file's paths relative to @p root, and its source
-    directory to @p source_dir; returns how many files it kept."""
+    directory to @p source_dir; returns how many files it kept. A file in
+    @p code keeps only the lines listed there."""
     tree = ET.parse(src)
     top = tree.getroot()
     sources = [s.text or "" for s in top.iter("source")]
@@ -73,6 +97,11 @@ def make_relative(src: Path, dst: Path, root: str, include: list[str], exclude: 
                     classes.remove(cls)
                     continue
                 cls.set("filename", rel)
+                if code is not None and rel in code:
+                    for holder in cls.iter("lines"):
+                        for line in list(holder):
+                            if int(line.get("number", "0")) not in code[rel]:
+                                holder.remove(line)
                 kept += 1
             if classes is None or len(classes) == 0:
                 packages.remove(package)
@@ -106,13 +135,21 @@ def main(argv: list[str]) -> int:
     rel.add_argument(
         "--source", default=".", help="the source directory to record (gcovr joins it to each path: give the checkout's)"
     )
+    rel.add_argument(
+        "--code-lines",
+        action="append",
+        default=[],
+        type=Path,
+        help="gcovr JSON: a file it measured keeps only the lines it counts as code",
+    )
     ph = sub.add_parser("placeholder", help="write the page shown before the first report")
     ph.add_argument("directory", type=Path)
     ph.add_argument("--title", default="Code coverage")
     args = parser.parse_args(argv)
 
     if args.command == "relative":
-        kept = make_relative(args.input, args.output, args.root, args.include, args.exclude, args.source)
+        code = code_lines(args.code_lines) if args.code_lines else None
+        kept = make_relative(args.input, args.output, args.root, args.include, args.exclude, args.source, code)
         print(f"{args.output}: {kept} files")
         if kept == 0:
             print("error: no file is under the included paths", file=sys.stderr)
