@@ -432,7 +432,7 @@ Triggered on pushes to `main`, pull requests targeting `main`, and manual `workf
 
 The host tests run the backends against fakes of CoreAudio and WASAPI. Before tagging a
 release that changes a backend, or the first release after the 2027-01-01 seams (V1, V2 of
-the [coverage plan](agent_archive/2027-01-01_coverage_plan.md)), check it on real machines:
+the [coverage plan](https://github.com/kohsh/vmx/blob/main/docs/agent_archive/2027-01-01_coverage_plan.md)), check it on real machines:
 
 - **macOS:** with a VMX Deck app built from this VMX, change one app's volume, and check that
   its process tap (the recording permission) still gives peaks.
