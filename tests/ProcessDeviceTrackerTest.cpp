@@ -198,3 +198,13 @@ TEST(ProcessDeviceTrackerTest, PinToAnUnknownDeviceIsIgnored)
     const auto result = tracker.resolve({ 100u }, {}, { 1u }, 1u, { { 100u, 9u } });
     EXPECT_TRUE(result.empty());
 }
+
+TEST(ProcessDeviceTrackerTest, APausedProcessStaysWhenTheDefaultDeviceIsNotInTheList)
+{
+    ProcessDeviceTracker<uint32_t, uint32_t> tracker;
+    ASSERT_TRUE(tracker.resolve({ 1U }, { { 1U, { 10U } } }, { 10U, 20U }, 10U).contains(10U));
+
+    // The system names a default that isn't among the devices (yet), then none at all.
+    EXPECT_TRUE(tracker.resolve({ 1U }, {}, { 10U, 20U }, 99U).at(10U).contains(1U));
+    EXPECT_TRUE(tracker.resolve({ 1U }, {}, { 10U, 20U }, std::nullopt).at(10U).contains(1U));
+}

@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 using namespace std::chrono_literals;
@@ -230,19 +231,49 @@ TEST(PeakRateTest, AReplacedDeviceOrSessionStopsSendingPeaks)
 {
     Rig rig;
     auto obs = std::make_shared<StrictMock<MockMixerObserver>>();
+    // All set before the first peak: the dispatcher's thread uses them from then on.
+    EXPECT_CALL(*obs, onAudioDeviceAdded("dev", _));
+    EXPECT_CALL(*obs, onPeakSample("dev", "app", FloatNear(0.4f, 1e-6f)));
+    EXPECT_CALL(*obs, onPeakSample("dev", "", FloatNear(0.8f, 1e-6f)));
     rig.mixer->addObserver(obs, false, PeakRate::Hz40);
 
-    EXPECT_CALL(*obs, onAudioDeviceAdded("dev", _));
     auto newSession = std::make_shared<FakeAudioSession>();
     rig.device->attachSession("app", newSession);
     auto newDevice = std::make_shared<FakeAudioDevice>();
     rig.session->setPeak(0.2f); // Replaced: goes nowhere.
-    EXPECT_CALL(*obs, onPeakSample("dev", "app", FloatNear(0.4f, 1e-6f)));
     newSession->setPeak(0.4f);
 
     rig.mixer->attachDevice("dev", newDevice);
     rig.device->setPeak(0.6f); // Replaced: goes nowhere.
-    EXPECT_CALL(*obs, onPeakSample("dev", "", FloatNear(0.8f, 1e-6f)));
     newDevice->setPeak(0.8f);
     flushDispatcher();
+}
+
+TEST(PeakRateTest, AskingForTheSameRateAgainKeepsThePeriodUnderWay)
+{
+    Rig rig;
+    auto fast = std::make_shared<NiceMock<MockMixerObserver>>();
+    auto slow = std::make_shared<StrictMock<MockMixerObserver>>();
+    rig.mixer->addObserver(fast, false, PeakRate::Hz40);
+    rig.mixer->addObserver(slow, false, PeakRate::Hz20);
+
+    EXPECT_CALL(*slow, onPeakSample("dev", "", FloatNear(0.9F, 1e-6F)));
+    rig.device->setPeak(0.9F); // The first of the two samples in its period.
+    rig.mixer->setPeakRate(slow, PeakRate::Hz20);
+    rig.device->setPeak(0.1F);
+    flushDispatcher();
+}
+
+TEST(PeakRateTest, ABackendThatFailsToChangeItsRateDoesNotStopTheCaller)
+{
+    struct FailingMixer : FakeVolumeMixer
+    {
+        void setPeakSamplingPeriod(std::chrono::milliseconds) override { throw std::runtime_error("no timer"); }
+    };
+    const vmx::test::LogCounter failures("no timer");
+    FailingMixer mixer;
+    auto obs = std::make_shared<NiceMock<MockMixerObserver>>();
+    EXPECT_NO_THROW(mixer.addObserver(obs, false, PeakRate::Hz20));
+    EXPECT_EQ(mixer.activePeakRate(), PeakRate::Hz20);
+    EXPECT_GE(failures.count(), 1);
 }

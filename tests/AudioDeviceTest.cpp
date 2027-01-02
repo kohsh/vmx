@@ -130,3 +130,17 @@ TEST(AudioDeviceTest, IgnoresNonFiniteLevelsClampsVolumesAndKeepsPeaksAboveOne)
 
     flushDispatcher();
 }
+
+TEST(AudioDeviceTest, RemoveObserverStopsNotifications)
+{
+    auto device = std::make_shared<FakeAudioDevice>();
+    auto obs = std::make_shared<NiceMock<MockDeviceObserver>>();
+    EXPECT_CALL(*obs, onMuteChange(true)).Times(1);
+    EXPECT_CALL(*obs, onMuteChange(false)).Times(0);
+    device->addObserver(obs, false);
+    device->changeMute(true);
+    flushDispatcher();
+    device->removeObserver(obs);
+    device->changeMute(false);
+    flushDispatcher();
+}

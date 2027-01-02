@@ -100,3 +100,32 @@ TEST(SerialWorkerTest, StopWaitsForTheRunningTaskAndDropsTheRest)
     worker.drain();                                      // Returns at once after stop().
     EXPECT_FALSE(bSecondRan.load());
 }
+
+TEST(SerialWorkerTest, ATaskThatThrowsSomethingElseDoesNotStopTheWorker)
+{
+    vmx::SerialWorker worker("test");
+    std::atomic<bool> bRan{false};
+    worker.enqueue([] { throw 42; });
+    worker.enqueue([&bRan] { bRan = true; });
+    worker.drain();
+    EXPECT_TRUE(bRan.load());
+}
+
+// On Windows the scope sets up COM. If that fails, no task runs, and nobody may wait for one.
+TEST(SerialWorkerTest, AScopeThatThrowsEndsTheWorkerAndNobodyWaits)
+{
+    for (const bool bStandard : {true, false})
+    {
+        std::atomic<bool> bRan{false};
+        vmx::SerialWorker worker("test", [bStandard](const std::function<void()> &) {
+            if (bStandard)
+            {
+                throw std::runtime_error("no COM");
+            }
+            throw 42;
+        });
+        worker.enqueue([&bRan] { bRan = true; });
+        worker.drain();
+        EXPECT_FALSE(bRan.load());
+    }
+}

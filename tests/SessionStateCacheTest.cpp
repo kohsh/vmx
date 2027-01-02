@@ -90,3 +90,18 @@ TEST(SessionStateCacheTest, ConcurrentReadsAndWritesAreThreadSafe)
     stop.store(true, std::memory_order_relaxed);
     reader.join();
 }
+
+TEST(SessionStateCacheTest, WorksWithOnlyOneOfTheTwoKeys)
+{
+    SessionStateCache cache;
+    cache.updateVolume(0U, "app", 0.3F);
+    cache.updateMute(0U, "app", true);
+    cache.updateVolume(7U, "", 0.6F);
+    cache.updateMute(7U, "", true);
+
+    EXPECT_FLOAT_EQ(cache.lookup(0U, "app").volume, 0.3F);
+    EXPECT_TRUE(cache.lookup(0U, "app").bMuted);
+    EXPECT_FLOAT_EQ(cache.lookup(7U, "").volume, 0.6F);
+    EXPECT_TRUE(cache.lookup(7U, "").bMuted);
+    EXPECT_FALSE(cache.find(0U, "").has_value()) << "no key, nothing stored under it";
+}
