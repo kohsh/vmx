@@ -151,3 +151,35 @@ TEST(MacOSProcessPolicyTest, ResolvesRegularAppsHelpersAndFallbacks)
     EXPECT_EQ(byPid.name, "PID 6789");
     EXPECT_TRUE(byPid.iconPath.empty());
 }
+
+TEST(MacOSProcessPolicyTest, FallsBackWhenAPathOrBundleIdSaysLittle)
+{
+    // The responsible process isn't an app: the helper keeps its own name.
+    const auto helper = resolveMacOSProcessIdentity(
+        "/usr/libexec/com.apple.WebKit.GPU", "com.apple.WebKit.GPU", 10u, "/opt/homebrew/bin/browser");
+    EXPECT_EQ(helper.name, "com.apple.WebKit.GPU");
+    EXPECT_FALSE(helper.bResolvedFromResponsibleApp);
+
+    // A bundle without a name of its own.
+    EXPECT_EQ(resolveMacOSProcessIdentity("/opt/.app/Contents/MacOS/tool", "", 11u).name, "tool");
+    EXPECT_EQ(resolveMacOSProcessIdentity("Player.app/Contents/MacOS/tool", "", 12u).name, "tool");
+    EXPECT_EQ(resolveMacOSProcessIdentity("/opt/tools/", "", 13u).name, "/opt/tools/");
+
+    // Bundle IDs without a last part to use.
+    EXPECT_EQ(resolveMacOSProcessIdentity("", "player", 14u).name, "player");
+    EXPECT_EQ(resolveMacOSProcessIdentity("", "com.example.", 15u).name, "com.example.");
+}
+
+TEST(MacOSProcessPolicyTest, AnXpcServiceInsideWebKitIsAHelperWhateverItsName)
+{
+    EXPECT_TRUE(isMacOSWebKitHelperProcess(
+        "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/Other.xpc/Contents/MacOS/Other", ""));
+    EXPECT_FALSE(isMacOSWebKitHelperProcess("/System/Library/Frameworks/WebKit.framework/Versions/A/tool", ""));
+    EXPECT_FALSE(isMacOSWebKitHelperProcess("/Applications/Player.app/Contents/XPCServices/Other.xpc/Other", ""));
+}
+
+TEST(MacOSProcessPolicyTest, AnUnknownBundleIdWithoutAPathStaysVisible)
+{
+    EXPECT_FALSE(isMacOSTransientSystemProcess("", "com.example.player"));
+    EXPECT_FALSE(isMacOSTransientSystemProcess("", ""));
+}

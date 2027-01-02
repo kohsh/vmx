@@ -79,3 +79,18 @@ TEST(CoreAudioBufferListTest, CheckedPropertyArrayCountClampsReturnedBytes)
     EXPECT_EQ(checkedPropertyArrayCount(15u, 15u, 4u), 3u);
     EXPECT_EQ(checkedPropertyArrayCount(16u, 16u, 0u), 0u);
 }
+
+TEST(CoreAudioBufferListTest, RejectsLayoutsThatDoNotFitAndClampsTheChannelSum)
+{
+    const auto one = makeBufferListBytes(1u, { 2u });
+    EXPECT_FALSE(parseAudioBufferList(one.data(), sizeof(uint32_t) - 1u).has_value());
+    EXPECT_FALSE(parseAudioBufferList(one.data(), sizeof(uint32_t)).has_value()) << "a buffer is declared, none follows";
+    EXPECT_FALSE(parseAudioBufferList(one.data(), one.size(), 8u, 2u, 0u).has_value()) << "a stride without room for a count";
+    EXPECT_FALSE(parseAudioBufferList(one.data(), one.size(), 8u, 16u, 13u).has_value()) << "a count beyond its buffer";
+
+    const auto huge = makeBufferListBytes(2u, { 0xFFFFFFFFu, 2u });
+    const auto summary = parseAudioBufferList(huge.data(), huge.size());
+    ASSERT_TRUE(summary.has_value());
+    EXPECT_EQ(summary->bufferCount, 2u);
+    EXPECT_EQ(summary->totalChannels, 0xFFFFFFFFu);
+}

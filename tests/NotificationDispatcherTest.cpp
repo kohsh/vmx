@@ -1,5 +1,6 @@
 #include "TestHelpers.h"
 
+#include <atomic>
 #include <chrono>
 #include <future>
 #include <mutex>
@@ -90,4 +91,16 @@ TEST(NotificationDispatcherTest, StopsCleanlyWhenATaskReleasesTheLastOwner)
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     auto next = NotificationDispatcher::acquire();
     EXPECT_NE(next, nullptr);
+}
+
+TEST(NotificationDispatcherTest, ContinuesAfterATaskThrowsSomethingElse)
+{
+    const vmx::test::LogCounter failures("Unknown exception in queued task");
+    std::atomic<bool> bRan{false};
+    auto dispatcher = NotificationDispatcher::acquire();
+    dispatcher->enqueue([] { throw 42; });
+    dispatcher->enqueue([&bRan] { bRan = true; });
+    flushDispatcher();
+    EXPECT_TRUE(bRan.load());
+    EXPECT_EQ(failures.count(), 1);
 }

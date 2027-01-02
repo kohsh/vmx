@@ -195,3 +195,16 @@ TEST(AudioSessionTest, IgnoresNonFiniteLevelsClampsVolumesAndKeepsPeaksAboveOne)
 
     flushDispatcher();
 }
+
+TEST(AudioSessionTest, AnObserverThatThrowsSomethingElseDoesNotBlockOtherObservers)
+{
+    auto session = std::make_shared<FakeAudioSession>();
+    auto throwingObs = std::make_shared<NiceMock<MockSessionObserver>>();
+    auto healthyObs = std::make_shared<NiceMock<MockSessionObserver>>();
+    EXPECT_CALL(*throwingObs, onVolumeChange(_)).WillOnce(Throw(42));
+    EXPECT_CALL(*healthyObs, onVolumeChange(FloatNear(0.6f, 1e-6f))).Times(1);
+    session->addObserver(throwingObs, false);
+    session->addObserver(healthyObs, false);
+    session->changeVolume(0.6f);
+    flushDispatcher();
+}

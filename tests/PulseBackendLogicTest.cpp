@@ -219,3 +219,61 @@ TEST(PulseMeterBufferTest, SlowReadersGetTheLoudestValue)
         EXPECT_LE(buffer.take(25ms), 0.1f);
     }
 }
+
+TEST(PulseStreamPolicyTest, AnAppWithoutANameIsCalledAfterItsProcess)
+{
+    StreamProperties p;
+    p.processId = "42";
+    EXPECT_EQ(identifyApp(p).name, "PID 42");
+
+    // Without the app's own word, PipeWire's counts.
+    p.processId.clear();
+    p.peerProcessId = "43";
+    EXPECT_EQ(identifyApp(p).name, "PID 43");
+    EXPECT_EQ(identifyApp(p).processId, 43U);
+}
+
+TEST(PulseStreamPolicyTest, OnlyAWholeAlsaPluginNameIsUnpacked)
+{
+    EXPECT_EQ(stripAlsaPluginName("ALSA plug-in [mpg123]"), "mpg123");
+    EXPECT_EQ(stripAlsaPluginName("ALSA plug-in [mpg123"), "ALSA plug-in [mpg123");
+    EXPECT_EQ(stripAlsaPluginName("ALSA plug-in []"), "ALSA plug-in []");
+}
+
+TEST(PulseObjectTrackerTest, NamesADeviceByWhatItKnows)
+{
+    PulseObjectTracker tracker;
+    SinkInfo plain = sink(1U, "alsa_output");
+    plain.description.clear();
+    SinkInfo nameless = sink(2U, "");
+    nameless.description.clear();
+    tracker.updateSink(plain);
+    tracker.updateSink(nameless);
+    tracker.setDefaultSink("");
+
+    const auto view = tracker.view();
+    ASSERT_EQ(view.size(), 2U);
+    EXPECT_EQ(view.at("alsa_output").name, "alsa_output");
+    EXPECT_EQ(view.at("").name, "Unknown device");
+    EXPECT_FALSE(view.at("").bDefault) << "no default sink, not one without a name";
+}
+
+TEST(PulseObjectTrackerTest, OneStreamWithAVolumeMakesAnAppsVolumeWritable)
+{
+    PulseObjectTracker tracker;
+    tracker.updateSink(sink(1U, "out"));
+    StreamInfo silent = stream(1U, 1U, "10");
+    silent.channels.clear();
+    tracker.updateStream(silent);
+    EXPECT_FALSE(tracker.view().at("out").sessions.begin()->second.bWritable);
+
+    StreamInfo fixed = stream(2U, 1U, "10");
+    fixed.bVolumeWritable = false;
+    tracker.updateStream(fixed);
+    EXPECT_FALSE(tracker.view().at("out").sessions.begin()->second.bWritable);
+
+    tracker.updateStream(stream(3U, 1U, "10"));
+    const auto view = tracker.view();
+    ASSERT_EQ(view.at("out").sessions.size(), 1U);
+    EXPECT_TRUE(view.at("out").sessions.begin()->second.bWritable);
+}

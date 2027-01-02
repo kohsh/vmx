@@ -135,3 +135,22 @@ TEST(FakeVolumeMixerTest, EmittedPeaksReachObserversAtTheirRate)
     pSession->emitPeak(0.4F);
     flushDispatcher();
 }
+
+TEST(FakeVolumeMixerTest, MuteAndNamesReachObserversUnlessTheBackendRefuses)
+{
+    auto pDevice  = std::make_shared<FakeAudioDevice>("Speakers");
+    auto pSession = std::make_shared<FakeAudioSession>("Music", 1U);
+    auto obs      = std::make_shared<NiceMock<MockDeviceObserver>>();
+    pDevice->addObserver(obs, false);
+    EXPECT_CALL(*obs, onNameChange("Headphones"));
+    EXPECT_CALL(*obs, onMuteChange(true));
+    pDevice->emitName("Headphones");
+    EXPECT_TRUE(pDevice->changeMute(true));
+    EXPECT_TRUE(pSession->changeMute(true));
+    EXPECT_TRUE(pSession->isMuted());
+
+    pSession->setFailBackend(true);
+    EXPECT_FALSE(pSession->changeMute(false));
+    EXPECT_TRUE(pSession->isMuted());
+    flushDispatcher();
+}
