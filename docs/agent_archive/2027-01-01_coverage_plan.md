@@ -1,10 +1,11 @@
 # Host-Test Coverage Plan: VMX
 
-**Status:** in progress (2027-01-01). Done: V1, V2, V3, V4 and V7 (PRs 29 to 34), and the
-Windows bugs V4 found (33). Lines went from 57.2 % to 70.9 % with V4; the macOS backend from
-60.6 % to 93.3 % with V3. Left: V6 (the Mac session is on it, measured by the Linux branch
-figure since https://github.com/kohsh/vmx/pull/35), V5 (optional), and a check on real
-machines of the V1 seam (a live process tap) and the V2 seam (Windows), before the next release. Its siblings:
+**Status:** done (2027-01-01), in no release yet: it ships with the next VMX release. V1 to V4,
+V6 and V7 are done (PRs 29 to 34, 37 and 39), with the Windows bugs V4 found (33), the macOS
+NaN fix (36) and a test race (38). Lines went from 57.2 % to 93.7 %; branches, counted as
+decisions since https://github.com/kohsh/vmx/pull/35, are at 85.2 %. V5, optional, moved to
+[its own plan](../future_work/2027-01-01_virtual_audio_ci_plan.md). The checks on real machines
+of the V1 and V2 seams are in [the release checks](../testing-and-ci.md#before-a-release). Its siblings:
 [Embr's](https://github.com/kohsh/embr/blob/main/docs/future_work/2027-01-01_coverage_plan.md) and [VMX Deck's](https://github.com/kohsh/vmx-deck/blob/main/docs/future_work/2027-01-01_coverage_plan.md).
 
 The weekly coverage report (<https://kohsh.github.io/vmx/coverage/>, from

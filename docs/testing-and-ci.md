@@ -428,6 +428,17 @@ Triggered on pushes to `main`, pull requests targeting `main`, and manual `workf
 - Pushes to `main` (and manual dispatches) deploy the combined static site automatically to
   **GitHub Pages** via `actions/upload-pages-artifact` and `actions/deploy-pages`.
 
+### Before a Release
+
+The host tests run the backends against fakes of CoreAudio and WASAPI. Before tagging a
+release that changes a backend, or the first release after the 2027-01-01 seams (V1, V2 of
+the [coverage plan](agent_archive/2027-01-01_coverage_plan.md)), check it on real machines:
+
+- **macOS:** with a VMX Deck app built from this VMX, change one app's volume, and check that
+  its process tap (the recording permission) still gives peaks.
+- **Windows:** with a VMX Deck app built from this VMX, change a device's and an app's volume,
+  and unplug and replug a device.
+
 ### Source Release Packaging (`.github/workflows/release.yml`)
 Triggered when a GitHub Release is published:
 

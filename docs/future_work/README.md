@@ -4,6 +4,6 @@ Plans to do or in progress.
 
 | Plan | What it is about | What's left |
 | :-- | :-- | :-- |
-| [`2027-01-01_coverage_plan.md`](2027-01-01_coverage_plan.md) | Raising host-test coverage: seams under CoreAudio and WASAPI, and tests through them | V6 (branches), V5 (optional), real-machine checks of the V1 and V2 seams |
+| [`2027-01-01_virtual_audio_ci_plan.md`](2027-01-01_virtual_audio_ci_plan.md) | A virtual audio driver in the macOS coverage job, so some tests run against real devices (optional) | All of it |
 
 Once a plan is finished, move it to [`../agent_archive/`](../agent_archive/) and add a row there.
