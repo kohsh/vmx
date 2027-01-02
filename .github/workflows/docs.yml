@@ -13,9 +13,12 @@ permissions:
   id-token: write
   actions: read # the newest coverage report, from the Coverage workflow
 
+# One group per pull request (a newer push cancels its older run) and one for
+# main. A single shared group let one PR's queued run cancel another's, as
+# GitHub keeps only one pending run in a group.
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: pages-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
