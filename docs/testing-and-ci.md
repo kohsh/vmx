@@ -436,6 +436,9 @@ the [coverage plan](agent_archive/2027-01-01_coverage_plan.md)), check it on rea
 
 - **macOS:** with a VMX Deck app built from this VMX, change one app's volume, and check that
   its process tap (the recording permission) still gives peaks.
+  Done for the first release after the seams on 2027-01-01, by the maintainer: one app's volume
+  and mute, and the Mac's overall volume, with VMX Deck 99ca1dd on VMX f546496. The peaks
+  were not reported, so check those at the next release.
 - **Windows:** with a VMX Deck app built from this VMX, change a device's and an app's volume,
   and unplug and replug a device.
 
