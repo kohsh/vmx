@@ -6,7 +6,7 @@ NaN fix (36) and a test race (38). Lines went from 57.2 % to 93.7 %; branches, c
 decisions since https://github.com/kohsh/vmx/pull/35, are at 85.2 %. V5, optional, moved to
 [its own plan](../future_work/2027-01-01_virtual_audio_ci_plan.md). The checks on real machines
 of the V1 and V2 seams are in [the release checks](../testing-and-ci.md#before-a-release). Its siblings:
-[Embr's](https://github.com/kohsh/embr/blob/main/docs/future_work/2027-01-01_coverage_plan.md) and [VMX Deck's](https://github.com/kohsh/vmx-deck/blob/main/docs/future_work/2027-01-01_coverage_plan.md).
+[Embr's](https://github.com/kohsh/embr/blob/main/docs/agent_archive/2027-01-01_coverage_plan.md) and [VMX Deck's](https://github.com/kohsh/vmx-deck/blob/main/docs/future_work/2027-01-01_coverage_plan.md).
 
 The weekly coverage report (<https://kohsh.github.io/vmx/coverage/>, from
 `.github/workflows/coverage.yml`) measures what the host tests run on Linux,
